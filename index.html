@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#211923">
+<title>Lenka Mobile</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#17131b;color:#f8edf3;font-family:Arial,sans-serif}
+header{padding:22px;text-align:center;background:#251c29}
+h1{margin:0;color:#e8a4b9;font-size:30px}
+.sub{color:#c6aeba;font-size:13px;margin-top:6px}
+main{max-width:650px;margin:auto;padding:18px}
+.avatar{width:150px;height:150px;border-radius:50%;object-fit:cover;border:3px solid #d88da9;margin:15px auto;display:block}
+h2{text-align:center;font-weight:normal}
+.modes{display:flex;gap:10px;margin:18px 0}
+button{border:0;border-radius:12px;padding:13px;background:#493344;color:white;font-size:15px;cursor:pointer}
+.modes button{flex:1}
+button.active{background:#a64e78}
+#chat{height:300px;overflow:auto;background:#251e29;border-radius:16px;padding:14px}
+.msg{padding:11px 13px;border-radius:13px;margin:9px 0;max-width:90%;line-height:1.4}
+.l{background:#493344}
+.u{background:#72506a;margin-left:auto}
+.controls{display:flex;gap:8px;margin-top:12px}
+input{min-width:0;flex:1;padding:14px;border:1px solid #65475b;border-radius:12px;background:#29212d;color:white;font-size:16px}
+.send{background:#a64e78}
+.tools{display:flex;gap:10px;margin-top:10px}
+.tools button{flex:1}
+.note{text-align:center;color:#a997a5;font-size:12px;margin:18px}
+</style>
+</head>
+<body>
+<header>
+<h1>Lenka</h1>
+<div class="sub">Twoja wirtualna towarzyszka</div>
+</header>
+<main>
+<img class="avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400" alt="Portret postaci">
+<h2 id="modeTitle">Lenka – tryb profesjonalny</h2>
+<div class="modes">
+<button id="pro" class="active" onclick="setMode('pro')">Profesjonalny</button>
+<button id="int" onclick="setMode('int')">Intymny</button>
+</div>
+<div id="chat">
+<div class="msg l">Cześć! Jestem Lenka. To początek naszej wspólnej aplikacji. 😊</div>
+</div>
+<div class="controls">
+<input id="message" placeholder="Napisz do Lenki..." onkeydown="if(event.key==='Enter')send()">
+<button class="send" onclick="send()">Wyślij</button>
+</div>
+<div class="tools">
+<button onclick="listen()">🎙 Mów</button>
+<button onclick="speakLast()">🔊 Odtwórz głos</button>
+</div>
+<div class="note">Lenka Mobile • wersja testowa</div>
+</main>
+<script>
+let mode='pro';
+let lastReply='Cieszę się, że tu jesteś.';
+let history=JSON.parse(localStorage.getItem('lenkaHistory')||'[]');
+const chat=document.getElementById('chat');
+function add(text,who){
+ const d=document.createElement('div');
+ d.className='msg '+who;
+ d.textContent=text;
+ chat.appendChild(d);
+ chat.scrollTop=chat.scrollHeight;
+}
+function setMode(m){
+ mode=m;
+ document.getElementById('pro').classList.toggle('active',m==='pro');
+ document.getElementById('int').classList.toggle('active',m==='int');
+ document.getElementById('modeTitle').textContent=m==='pro'?'Lenka – tryb profesjonalny':'Lenka – tryb intymny';
+}
+function send(){
+ const el=document.getElementById('message');
+ const value=el.value.trim();
+ if(!value)return;
+ add(value,'u');
+ history.push({text:value,mode});
+ localStorage.setItem('lenkaHistory',JSON.stringify(history));
+ el.value='';
+ lastReply=mode==='pro'
+ ?'Dziękuję za wiadomość. Jestem gotowa pomóc. Wkrótce połączymy mnie z prawdziwą AI.'
+ :'Miło, że jesteś. 😉 Opowiedz mi, co dziś chodzi Ci po głowie.';
+ add(lastReply,'l');
+}
+function speakLast(){
+ if('speechSynthesis' in window){
+ const u=new SpeechSynthesisUtterance(lastReply);
+ u.lang='pl-PL';
+ speechSynthesis.speak(u);
+ }
+}
+function listen(){
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R){alert('Rozpoznawanie mowy nie jest dostępne w tej przeglądarce.');return;}
+ const r=new R();
+ r.lang='pl-PL';
+ r.onresult=e=>{
+ document.getElementById('message').value=e.results[0][0].transcript;
+ send();
+ };
+ r.start();
+}
+history.forEach(x=>add(x.text,'u'));
+</script>
+</body>
+</html>
