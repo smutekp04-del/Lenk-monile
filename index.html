@@ -74,19 +74,49 @@ function setMode(m){
  document.getElementById('int').classList.toggle('active',m==='int');
  document.getElementById('modeTitle').textContent=m==='pro'?'Lenka – tryb profesjonalny':'Lenka – tryb intymny';
 }
-function send(){
- const el=document.getElementById('message');
- const value=el.value.trim();
- if(!value)return;
- add(value,'u');
- history.push({text:value,mode});
- localStorage.setItem('lenkaHistory',JSON.stringify(history));
- el.value='';
- lastReply=mode==='pro'
- ?'Dziękuję za wiadomość. Jestem gotowa pomóc. Wkrótce połączymy mnie z prawdziwą AI.'
- :'Miło, że jesteś. 😉 Opowiedz mi, co dziś chodzi Ci po głowie.';
- add(lastReply,'l');
+
+async function send(){
+  const el = document.getElementById('message');
+  const value = el.value.trim();
+  if (!value) return;
+
+  add(value, 'u');
+  history.push({text:value, mode});
+  localStorage.setItem('lenkaHistory', JSON.stringify(history));
+  el.value = '';
+
+  add('Chwilkę, myślę...', 'l');
+
+  try {
+    const response = await fetch(
+      'https://lenka-ai.smutek-p04.workers.dev/',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messages: [
+            {role: 'user', content: value}
+          ]
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Błąd połączenia');
+    }
+
+    lastReply = data.reply || 'Nie otrzymałam odpowiedzi.';
+    add(lastReply, 'l');
+
+  } catch (error) {
+    add('Nie udało mi się połączyć z moim mózgiem AI. Spróbuj ponownie.', 'l');
+  }
 }
+
 function speakLast(){
  if('speechSynthesis' in window){
  const u=new SpeechSynthesisUtterance(lastReply);
