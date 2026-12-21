@@ -75,6 +75,7 @@ function setMode(m){
  document.getElementById('modeTitle').textContent=m==='pro'?'Lenka – tryb profesjonalny':'Lenka – tryb intymny';
 }
 
+
 async function send(){
   const el = document.getElementById('message');
   const value = el.value.trim();
@@ -85,7 +86,11 @@ async function send(){
   localStorage.setItem('lenkaHistory', JSON.stringify(history));
   el.value = '';
 
-  add('Chwilkę, myślę...', 'l');
+  const thinking = document.createElement('div');
+  thinking.className = 'msg l';
+  thinking.textContent = 'Chwilkę, myślę...';
+  chat.appendChild(thinking);
+  chat.scrollTop = chat.scrollHeight;
 
   try {
     const response = await fetch(
@@ -104,18 +109,21 @@ async function send(){
     );
 
     const data = await response.json();
+    thinking.remove();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Błąd połączenia');
+      throw new Error(data.error || 'Błąd HTTP: ' + response.status);
     }
 
     lastReply = data.reply || 'Nie otrzymałam odpowiedzi.';
     add(lastReply, 'l');
 
   } catch (error) {
-    add('Nie udało mi się połączyć z moim mózgiem AI. Spróbuj ponownie.', 'l');
+    thinking.remove();
+    add('Błąd połączenia: ' + error.message, 'l');
   }
 }
+
 
 function speakLast(){
  if('speechSynthesis' in window){
