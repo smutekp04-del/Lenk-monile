@@ -116,7 +116,9 @@ async function send(){
     }
 
     lastReply = data.reply || 'Nie otrzymałam odpowiedzi.';
-    add(lastReply, 'l');
+    history.push({text:lastReply, role:"assistant", mode});
+localStorage.setItem('lenkaHistory', JSON.stringify(history));
+   add(lastReply, 'l');
 
   } catch (error) {
     thinking.remove();
