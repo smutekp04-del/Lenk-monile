@@ -101,9 +101,10 @@ async function send(){
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          messages: [
-            {role: 'user', content: value}
-          ]
+        messages: history.map(x => ({
+  role: x.role || "user",
+  content: x.text
+}))
         })
       }
     );
