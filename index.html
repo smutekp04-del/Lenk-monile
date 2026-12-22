@@ -82,7 +82,7 @@ async function send(){
   if (!value) return;
 
   add(value, 'u');
-  history.push({text:value, mode});
+  history.push({text:value, role:"user", mode});
   localStorage.setItem('lenkaHistory', JSON.stringify(history));
   el.value = '';
 
