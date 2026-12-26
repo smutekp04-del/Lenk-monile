@@ -60,6 +60,13 @@ input{min-width:0;flex:1;padding:14px;border:1px solid #65475b;border-radius:12p
 let mode='pro';
 let lastReply='Cieszę się, że tu jesteś.';
 let history=JSON.parse(localStorage.getItem('lenkaHistory')||'[]');
+ let conversationId = localStorage.getItem('lenkaConversationId');
+
+if (!conversationId) {
+  conversationId = crypto.randomUUID();
+  localStorage.setItem('lenkaConversationId', conversationId);
+}
+ 
 const chat=document.getElementById('chat');
 function add(text,who){
  const d=document.createElement('div');
@@ -100,12 +107,13 @@ async function send(){
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-        messages: history.map(x => ({
-  role: x.role || "user",
-  content: x.text
-}))
-        })
+       body: JSON.stringify({
+  conversationId: conversationId,
+  messages: history.map(x => ({
+    role: x.role || "user",
+    content: x.text
+  }))
+})
       }
     );
 
