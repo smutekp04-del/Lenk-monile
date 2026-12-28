@@ -51,7 +51,9 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 .controls input{margin:0}
 .controls button{flex-shrink:0}
 #conversationList{margin-top:5px}
-#renameChatButton{margin-bottom:4px;padding:9px 12px;font-size:13px}
+#conversationActions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+#conversationActions button{padding:9px 12px;font-size:13px}
+#deleteChatButton{background:#63323d;color:#fff0f2}
 </style>
 </head>
 <body>
@@ -96,7 +98,10 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 <select id="conversationList" onchange="openConversation(this.value)">
   <option value="">Wybierz rozmowę</option>
 </select>
-  <button id="renameChatButton" type="button" onclick="renameConversation()">Zmień nazwę czatu</button>
+  <div id="conversationActions">
+    <button id="renameChatButton" type="button" onclick="renameConversation()">Zmień nazwę czatu</button>
+    <button id="deleteChatButton" type="button" onclick="deleteConversation()">Usuń czat</button>
+  </div>
   <div id="chatStatus" class="error" role="status"></div>
   <h2 id="modeTitle">Lenka – tryb profesjonalny</h2>
   <div class="modes">
@@ -150,7 +155,7 @@ function setMode(m) {
 }
 function updateControls() {
   const unavailable = busy || !conversationId;
-  for (const id of ["sendButton", "message", "pro", "int", "listenButton", "renameChatButton"]) {
+  for (const id of ["sendButton", "message", "pro", "int", "listenButton", "renameChatButton", "deleteChatButton"]) {
     $(id).disabled = unavailable;
   }
   $("speakButton").disabled = unavailable || !lastReply;
@@ -384,13 +389,71 @@ async function renameConversation() {
     }
   });
 }
+function clearSelectedConversation() {
+  conversationId = null;
+  conversationTitle = "";
+  lastReply = "";
+  chat.replaceChildren();
+  $("message").value = "";
+  $("conversationList").value = "";
+  setMode("pro");
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+async function deleteConversation() {
+  if (busy || !conversationId || !requireToken()) return;
+  const id = conversationId;
+  const title = conversationTitle || "Nowy czat";
+
+  if (!window.confirm(
+    "Czy na pewno trwale usunąć czat „" + title + "” wraz ze wszystkimi wiadomościami? " +
+    "Nie można tego cofnąć w aplikacji. Pamięć długoterminowa Lenki pozostanie bez zmian."
+  )) return;
+
+  await runOperation(async (token, version) => {
+    const data = await apiRequest({
+      action: "delete_conversation",
+      conversationId: id,
+      confirm: true
+    }, token);
+
+    if (!stillCurrent(token, version)) return;
+    if (data.ok !== true || data.conversationId !== id) {
+      throw new Error("Serwer nie potwierdził usunięcia czatu.");
+    }
+
+    const option = Array.from($("conversationList").options)
+      .find(item => item.value === id);
+    if (option) option.remove();
+    clearSelectedConversation();
+
+    try {
+      const items = await loadConversations(token, version);
+      if (!stillCurrent(token, version)) return;
+      if (items.length) await readConversation(items[0].id, token, version);
+      if (stillCurrent(token, version)) {
+        status(items.length ? "Czat został usunięty." :
+          "Czat został usunięty. Wybierz + Nowy czat, aby rozpocząć rozmowę.");
+      }
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (stillCurrent(token, version)) {
+        status("Czat został usunięty. Odśwież listę rozmów.");
+      }
+    }
+  });
+}
+
 async function refreshConversations() {
   await runOperation(async (token, version) => {
     const items = await loadConversations(token, version);
     if (!stillCurrent(token, version)) return;
     const selected = items.find(item => item.id === conversationId) || items[0];
     if (selected) await readConversation(selected.id, token, version);
-    else await makeConversation(token, version);
+    else {
+      clearSelectedConversation();
+      status("Nie masz jeszcze rozmów. Wybierz + Nowy czat.");
+    }
   });
 }
 async function showApp() {
