@@ -51,6 +51,8 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 .controls input{margin:0}
 .controls button{flex-shrink:0}
 #conversationList{margin-top:5px}
+#conversationView{width:100%;padding:12px;border:1px solid #65475b;border-radius:12px;background:#29212d;color:#f8edf3;font-size:15px;margin-top:5px}
+#currentChatTitle{overflow-wrap:anywhere;margin:6px 0}
 #conversationActions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 #conversationActions button{padding:9px 12px;font-size:13px}
 #deleteChatButton{background:#63323d;color:#fff0f2}
@@ -94,14 +96,22 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
   <button id="refreshButton" onclick="refreshConversations()">Odśwież rozmowy</button>
 </div>
 
+<label for="conversationView" class="small">Widok rozmów</label>
+<select id="conversationView" onchange="changeConversationView(this.value)">
+  <option value="active">Aktywne rozmowy</option>
+  <option value="archived">Archiwum</option>
+</select>
+<input id="conversationSearch" aria-label="Szukaj rozmów po nazwie" placeholder="Szukaj rozmów po nazwie..." autocomplete="off" maxlength="60" oninput="renderConversationList()">
 <label for="conversationList" class="small">Twoje rozmowy</label>
 <select id="conversationList" onchange="openConversation(this.value)">
   <option value="">Wybierz rozmowę</option>
 </select>
   <div id="conversationActions">
     <button id="renameChatButton" type="button" onclick="renameConversation()">Zmień nazwę czatu</button>
+    <button id="archiveChatButton" type="button" onclick="changeArchiveStatus()">Archiwizuj czat</button>
     <button id="deleteChatButton" type="button" onclick="deleteConversation()">Usuń czat</button>
   </div>
+  <div id="currentChatTitle" class="small" role="status"></div>
   <div id="chatStatus" class="error" role="status"></div>
   <h2 id="modeTitle">Lenka – tryb profesjonalny</h2>
   <div class="modes">
@@ -133,6 +143,9 @@ let mode = "pro";
 let lastReply = "";
 let conversationId = null;
 let conversationTitle = "";
+let conversationState = null;
+let conversationView = "active";
+let conversationItems = [];
 let busy = false;
 let generation = 0;
 let expiryTimer;
@@ -155,11 +168,20 @@ function setMode(m) {
 }
 function updateControls() {
   const unavailable = busy || !conversationId;
+  const readOnly = conversationState !== "active";
   for (const id of ["sendButton", "message", "pro", "int", "listenButton", "renameChatButton", "deleteChatButton"]) {
-    $(id).disabled = unavailable;
+    $(id).disabled = unavailable || readOnly;
   }
   $("speakButton").disabled = unavailable || !lastReply;
-  for (const id of ["newChatButton", "refreshButton", "conversationList", "logoutButton"]) {
+  $("archiveChatButton").disabled = unavailable;
+  $("archiveChatButton").textContent = conversationView === "archived" ?
+    "Przywróć czat" : "Archiwizuj czat";
+  $("renameChatButton").classList.toggle("hidden", conversationView === "archived");
+  $("deleteChatButton").classList.toggle("hidden", conversationView === "archived");
+  $("currentChatTitle").textContent = conversationId ?
+    "Otwarta rozmowa: " + conversationTitle +
+    (readOnly ? " (archiwum — tylko odczyt)" : "") : "";
+  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton"]) {
     $(id).disabled = busy;
   }
 }
@@ -184,6 +206,11 @@ function clearPrivateChat() {
   localStorage.removeItem("lenkaConversationId");
   conversationId = null;
   conversationTitle = "";
+  conversationState = null;
+  conversationView = "active";
+  conversationItems = [];
+  $("conversationView").value = "active";
+  $("conversationSearch").value = "";
   lastReply = "";
   chat.replaceChildren();
   $("message").value = "";
@@ -285,31 +312,44 @@ async function runOperation(work) {
   } finally {
     if (generation === version) {
       busy = false;
-      $("conversationList").value = conversationId || "";
+      renderConversationList();
       updateControls();
     }
   }
 }
+function searchableTitle(value) {
+  return String(value || "").toLocaleLowerCase("pl-PL")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+}
+function filteredConversations() {
+  const query = searchableTitle($("conversationSearch").value.trim());
+  return conversationItems.filter(item =>
+    searchableTitle(item.title || "Nowy czat").includes(query));
+}
+function renderConversationList() {
+  const list = $("conversationList");
+  const items = filteredConversations();
+  list.replaceChildren(new Option(items.length ? "Wybierz rozmowę" : "Brak pasujących rozmów", ""));
+  for (const item of items) {
+    let title = item.title || "Nowy czat";
+    if (title === "Nowy czat") title += " • " + String(item.id).slice(0, 8);
+    list.appendChild(new Option(title, item.id));
+  }
+  list.value = items.some(item => item.id === conversationId) ? conversationId : "";
+}
 async function loadConversations(token, version) {
-  const data = await apiRequest({ action: "list_conversations" }, token);
+  const data = await apiRequest({
+    action: "list_conversations", status: conversationView
+  }, token);
   if (!stillCurrent(token, version)) return [];
   if (!Array.isArray(data.conversations)) {
     throw new Error("Serwer nie obsługuje jeszcze listy czatów.");
   }
-  const list = $("conversationList");
-  list.replaceChildren(new Option("Wybierz rozmowę", ""));
-  for (const item of data.conversations) {
-    let title = item.title || "Nowy czat";
-    if (title === "Nowy czat") {
-      // Rozróżnienie czatów przed dodaniem nazw po stronie serwera.
-      title += " • " + String(item.id).slice(0, 8);
-    }
-    list.appendChild(new Option(title, item.id));
-  }
-  list.value = conversationId || "";
-  const selected = data.conversations.find(item => item.id === conversationId);
+  conversationItems = data.conversations;
+  renderConversationList();
+  const selected = conversationItems.find(item => item.id === conversationId);
   if (selected) conversationTitle = selected.title || "Nowy czat";
-  return data.conversations;
+  return conversationItems;
 }
 async function readConversation(id, token, version) {
   const data = await apiRequest({ action: "get_conversation", conversationId: id }, token);
@@ -317,9 +357,13 @@ async function readConversation(id, token, version) {
   if (!Array.isArray(data.messages) || data.conversation?.id !== id) {
     throw new Error("Serwer nie zwrócił prawidłowej historii czatu.");
   }
+  if (data.conversation.status !== conversationView) {
+    throw new Error("Status czatu uległ zmianie. Odśwież listę rozmów.");
+  }
   const sameConversation = conversationId === id;
   conversationId = id;
   conversationTitle = data.conversation.title || "Nowy czat";
+  conversationState = data.conversation.status;
   lastReply = "";
   chat.replaceChildren();
   if (!sameConversation) $("message").value = "";
@@ -337,6 +381,12 @@ async function makeConversation(token, version) {
   if (typeof data.conversationId !== "string" || !data.conversationId) {
     throw new Error("Serwer nie potwierdził utworzenia rozmowy.");
   }
+  conversationView = "active";
+  $("conversationView").value = "active";
+  $("conversationSearch").value = "";
+  conversationItems = [];
+  clearSelectedConversation();
+  renderConversationList();
   await loadConversations(token, version);
   if (stillCurrent(token, version)) await readConversation(data.conversationId, token, version);
 }
@@ -351,7 +401,7 @@ async function createConversation() {
   await runOperation(makeConversation);
 }
 async function renameConversation() {
-  if (busy || !conversationId || !requireToken()) return;
+  if (busy || !conversationId || conversationState !== "active" || !requireToken()) return;
   const id = conversationId;
   const proposed = window.prompt("Nowa nazwa czatu (1–60 znaków):",
     conversationTitle === "Nowy czat" ? "" : conversationTitle);
@@ -375,6 +425,8 @@ async function renameConversation() {
       throw new Error("Serwer nie potwierdził zmiany nazwy.");
     }
     conversationTitle = data.title;
+    conversationItems = conversationItems.map(item =>
+      item.id === id ? { ...item, title: data.title } : item);
     const option = Array.from($("conversationList").options)
       .find(item => item.value === id);
     if (option) option.textContent = data.title;
@@ -392,6 +444,7 @@ async function renameConversation() {
 function clearSelectedConversation() {
   conversationId = null;
   conversationTitle = "";
+  conversationState = null;
   lastReply = "";
   chat.replaceChildren();
   $("message").value = "";
@@ -401,7 +454,7 @@ function clearSelectedConversation() {
 }
 
 async function deleteConversation() {
-  if (busy || !conversationId || !requireToken()) return;
+  if (busy || !conversationId || conversationState !== "active" || !requireToken()) return;
   const id = conversationId;
   const title = conversationTitle || "Nowy czat";
 
@@ -422,15 +475,15 @@ async function deleteConversation() {
       throw new Error("Serwer nie potwierdził usunięcia czatu.");
     }
 
-    const option = Array.from($("conversationList").options)
-      .find(item => item.value === id);
-    if (option) option.remove();
+    conversationItems = conversationItems.filter(item => item.id !== id);
     clearSelectedConversation();
+    renderConversationList();
 
     try {
       const items = await loadConversations(token, version);
       if (!stillCurrent(token, version)) return;
-      if (items.length) await readConversation(items[0].id, token, version);
+      const next = filteredConversations()[0];
+      if (next) await readConversation(next.id, token, version);
       if (stillCurrent(token, version)) {
         status(items.length ? "Czat został usunięty." :
           "Czat został usunięty. Wybierz + Nowy czat, aby rozpocząć rozmowę.");
@@ -444,15 +497,61 @@ async function deleteConversation() {
   });
 }
 
+async function loadCurrentView(token, version) {
+  const items = await loadConversations(token, version);
+  if (!stillCurrent(token, version)) return;
+  const selected = items.find(item => item.id === conversationId) ||
+    filteredConversations()[0];
+  if (selected) await readConversation(selected.id, token, version);
+  else {
+    clearSelectedConversation();
+    status(items.length ? "Brak pasujących rozmów." :
+      conversationView === "archived" ? "Archiwum jest puste." :
+      "Nie masz aktywnych rozmów. Wybierz + Nowy czat.");
+  }
+}
 async function refreshConversations() {
+  await runOperation(loadCurrentView);
+}
+async function changeConversationView(nextView) {
+  if (busy || !["active", "archived"].includes(nextView)) {
+    $("conversationView").value = conversationView;
+    return;
+  }
   await runOperation(async (token, version) => {
-    const items = await loadConversations(token, version);
+    conversationView = nextView;
+    $("conversationView").value = nextView;
+    $("conversationSearch").value = "";
+    conversationItems = [];
+    clearSelectedConversation();
+    renderConversationList();
+    await loadCurrentView(token, version);
+  });
+}
+async function changeArchiveStatus() {
+  if (busy || !conversationId || !requireToken()) return;
+  const id = conversationId;
+  const restoring = conversationState === "archived";
+  const expected = restoring ? "active" : "archived";
+  await runOperation(async (token, version) => {
+    const data = await apiRequest({
+      action: restoring ? "restore_conversation" : "archive_conversation",
+      conversationId: id
+    }, token);
     if (!stillCurrent(token, version)) return;
-    const selected = items.find(item => item.id === conversationId) || items[0];
-    if (selected) await readConversation(selected.id, token, version);
-    else {
-      clearSelectedConversation();
-      status("Nie masz jeszcze rozmów. Wybierz + Nowy czat.");
+    if (data.ok !== true || data.conversationId !== id || data.status !== expected) {
+      throw new Error("Serwer nie potwierdził zmiany statusu czatu.");
+    }
+    conversationItems = conversationItems.filter(item => item.id !== id);
+    clearSelectedConversation();
+    renderConversationList();
+    try {
+      await loadCurrentView(token, version);
+      if (stillCurrent(token, version)) status(restoring ?
+        "Czat przywrócono do aktywnych rozmów." : "Czat przeniesiono do archiwum.");
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (stillCurrent(token, version)) status("Status czatu zmieniono. Odśwież listę rozmów.");
     }
   });
 }
@@ -556,7 +655,7 @@ async function logout() {
 async function send() {
   const el = $("message");
   const value = el.value.trim();
-  if (!value || busy) return;
+  if (!value || busy || conversationState !== "active") return;
   if (!conversationId) {
     status("Najpierw wybierz lub utwórz rozmowę.");
     return;
@@ -610,7 +709,7 @@ function speakLast() {
   } else status("Odtwarzanie głosu nie jest dostępne w tej przeglądarce.");
 }
 function listen() {
-  if (busy || !conversationId || recognition || !requireToken()) return;
+  if (busy || !conversationId || conversationState !== "active" || recognition || !requireToken()) return;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) {
     status("Rozpoznawanie mowy nie jest dostępne w tej przeglądarce.");
