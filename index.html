@@ -51,6 +51,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 .controls input{margin:0}
 .controls button{flex-shrink:0}
 #conversationList{margin-top:5px}
+#renameChatButton{margin-bottom:4px;padding:9px 12px;font-size:13px}
 </style>
 </head>
 <body>
@@ -95,6 +96,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 <select id="conversationList" onchange="openConversation(this.value)">
   <option value="">Wybierz rozmowę</option>
 </select>
+  <button id="renameChatButton" type="button" onclick="renameConversation()">Zmień nazwę czatu</button>
   <div id="chatStatus" class="error" role="status"></div>
   <h2 id="modeTitle">Lenka – tryb profesjonalny</h2>
   <div class="modes">
@@ -125,6 +127,7 @@ const chat = $("chat");
 let mode = "pro";
 let lastReply = "";
 let conversationId = null;
+let conversationTitle = "";
 let busy = false;
 let generation = 0;
 let expiryTimer;
@@ -147,7 +150,7 @@ function setMode(m) {
 }
 function updateControls() {
   const unavailable = busy || !conversationId;
-  for (const id of ["sendButton", "message", "pro", "int", "listenButton"]) {
+  for (const id of ["sendButton", "message", "pro", "int", "listenButton", "renameChatButton"]) {
     $(id).disabled = unavailable;
   }
   $("speakButton").disabled = unavailable || !lastReply;
@@ -175,6 +178,7 @@ function clearPrivateChat() {
   localStorage.removeItem("lenkaHistory");
   localStorage.removeItem("lenkaConversationId");
   conversationId = null;
+  conversationTitle = "";
   lastReply = "";
   chat.replaceChildren();
   $("message").value = "";
@@ -298,6 +302,8 @@ async function loadConversations(token, version) {
     list.appendChild(new Option(title, item.id));
   }
   list.value = conversationId || "";
+  const selected = data.conversations.find(item => item.id === conversationId);
+  if (selected) conversationTitle = selected.title || "Nowy czat";
   return data.conversations;
 }
 async function readConversation(id, token, version) {
@@ -308,6 +314,7 @@ async function readConversation(id, token, version) {
   }
   const sameConversation = conversationId === id;
   conversationId = id;
+  conversationTitle = data.conversation.title || "Nowy czat";
   lastReply = "";
   chat.replaceChildren();
   if (!sameConversation) $("message").value = "";
@@ -337,6 +344,45 @@ async function openConversation(id) {
 }
 async function createConversation() {
   await runOperation(makeConversation);
+}
+async function renameConversation() {
+  if (busy || !conversationId || !requireToken()) return;
+  const id = conversationId;
+  const proposed = window.prompt("Nowa nazwa czatu (1–60 znaków):",
+    conversationTitle === "Nowy czat" ? "" : conversationTitle);
+  if (proposed === null) return;
+  const title = proposed.trim().replace(/\s+/g, " ");
+  if (!title || title.length > 60 || title === "Nowy czat") {
+    status("Podaj nazwę od 1 do 60 znaków, inną niż „Nowy czat”.");
+    return;
+  }
+  if (title === conversationTitle) return;
+
+  await runOperation(async (token, version) => {
+    const data = await apiRequest({
+      action: "rename_conversation",
+      conversationId: id,
+      title
+    }, token);
+    if (!stillCurrent(token, version)) return;
+    if (data.ok !== true || data.conversationId !== id ||
+        typeof data.title !== "string") {
+      throw new Error("Serwer nie potwierdził zmiany nazwy.");
+    }
+    conversationTitle = data.title;
+    const option = Array.from($("conversationList").options)
+      .find(item => item.value === id);
+    if (option) option.textContent = data.title;
+    try {
+      await loadConversations(token, version);
+      if (stillCurrent(token, version)) status("Nazwa czatu została zapisana.");
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (stillCurrent(token, version)) {
+        status("Nazwa została zapisana. Nie udało się odświeżyć listy rozmów.");
+      }
+    }
+  });
 }
 async function refreshConversations() {
   await runOperation(async (token, version) => {
