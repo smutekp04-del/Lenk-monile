@@ -12,7 +12,6 @@ header{padding:22px;text-align:center;background:#251c29}
 h1{margin:0;color:#e8a4b9;font-size:30px}
 .sub{color:#c6aeba;font-size:13px;margin-top:6px}
 main{max-width:650px;margin:auto;padding:18px}
-.avatar{width:150px;height:150px;border-radius:50%;object-fit:cover;border:3px solid #d88da9;margin:15px auto;display:block}
 h2{text-align:center;font-weight:normal}
 .modes{display:flex;gap:10px;margin:18px 0}
 button{border:0;border-radius:12px;padding:13px;background:#493344;color:white;font-size:15px;cursor:pointer}
@@ -37,6 +36,21 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 .hidden{display:none!important}
 .topline{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
 .topline button{padding:9px 12px;font-size:13px}
+#conversationList{
+  width:100%;
+  padding:12px;
+  border:1px solid #65475b;
+  border-radius:12px;
+  background:#29212d;
+  color:#f8edf3;
+  font-size:15px;
+  margin-bottom:12px;
+}
+#chat{height:clamp(280px,48vh,640px)}
+#chatStatus:empty{display:none}
+.controls input{margin:0}
+.controls button{flex-shrink:0}
+#conversationList{margin-top:5px}
 </style>
 </head>
 <body>
@@ -49,7 +63,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
   <h2 id="authTitle">Łączenie z Lenką…</h2>
   <div id="loginForm" class="hidden">
     <label for="loginEmail">Adres e-mail</label>
-    <input id="loginEmail" type="email" autocomplete="username" value="smutek.p@interia.pl">
+    <input id="loginEmail" type="email" autocomplete="username">
     <label for="loginPassword">Hasło do Lenki</label>
     <input id="loginPassword" type="password" autocomplete="current-password" maxlength="256">
     <button id="loginButton" type="button" onclick="login()">Zaloguj się</button>
@@ -57,7 +71,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
   <div id="setupForm" class="hidden">
     <p class="small">To jednorazowa konfiguracja pierwszego konta. Klucz konfiguracji to sekret zapisany wcześniej w ustawieniach Workera — nie wpisuj go nigdzie poza tym ekranem.</p>
     <label for="setupEmail">Adres e-mail do logowania</label>
-    <input id="setupEmail" type="email" autocomplete="username" value="smutek.p@interia.pl">
+    <input id="setupEmail" type="email" autocomplete="username">
     <label for="setupPassword">Utwórz hasło do Lenki (minimum 12 znaków)</label>
     <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256">
     <label for="setupKey">Klucz pierwszej konfiguracji</label>
@@ -70,24 +84,33 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 <section id="appPanel" class="hidden">
   <div class="topline">
     <span class="small">Prywatna sesja Lenki</span>
-    <button type="button" onclick="logout()">Wyloguj</button>
+    <button type="button" id="logoutButton" onclick="logout()">Wyloguj</button>
   </div>
- 
+ <div class="topline">
+  <button id="newChatButton" onclick="createConversation()">+ Nowy czat</button>
+  <button id="refreshButton" onclick="refreshConversations()">Odśwież rozmowy</button>
+</div>
+
+<label for="conversationList" class="small">Twoje rozmowy</label>
+<select id="conversationList" onchange="openConversation(this.value)">
+  <option value="">Wybierz rozmowę</option>
+</select>
+  <div id="chatStatus" class="error" role="status"></div>
   <h2 id="modeTitle">Lenka – tryb profesjonalny</h2>
   <div class="modes">
     <button id="pro" class="active" onclick="setMode('pro')">Profesjonalny</button>
     <button id="int" onclick="setMode('int')">Intymny</button>
   </div>
   <div id="chat" aria-live="polite">
-    <div class="msg l">Cześć! Jestem Lenka. To początek naszej wspólnej aplikacji.</div>
+    
   </div>
   <div class="controls">
-    <input id="message" placeholder="Napisz do Lenki..." autocomplete="off">
+    <input id="message" maxlength="4000" aria-label="Wiadomość" placeholder="Napisz do Lenki..." autocomplete="off">
     <button id="sendButton" class="send" onclick="send()">Wyślij</button>
   </div>
   <div class="tools">
-    <button onclick="listen()">🎙 Mów</button>
-    <button onclick="speakLast()">🔊 Odtwórz głos</button>
+    <button id="listenButton" onclick="listen()">🎙 Mów</button>
+    <button id="speakButton" onclick="speakLast()">🔊 Odtwórz głos</button>
   </div>
 </section>
 <div class="note">Lenka Mobile • prywatna wersja</div>
@@ -97,15 +120,15 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 const API = "https://lenka-ai.smutek-p04.workers.dev/";
 const TOKEN_KEY = "lenkaSessionToken";
 const EXPIRY_KEY = "lenkaSessionExpiresAt";
+const $ = id => document.getElementById(id);
+const chat = $("chat");
 let mode = "pro";
-let lastReply = "Cieszę się, że tu jesteś.";
-let history = [];
-let conversationId = localStorage.getItem("lenkaConversationId");
-if (!conversationId) {
-  conversationId = crypto.randomUUID();
-  localStorage.setItem("lenkaConversationId", conversationId);
-}
-const chat = document.getElementById("chat");
+let lastReply = "";
+let conversationId = null;
+let busy = false;
+let generation = 0;
+let expiryTimer;
+let recognition = null;
 
 function add(text, who) {
   const d = document.createElement("div");
@@ -113,64 +136,87 @@ function add(text, who) {
   d.textContent = text;
   chat.appendChild(d);
   chat.scrollTop = chat.scrollHeight;
+  return d;
 }
 function setMode(m) {
   mode = m === "int" ? "int" : "pro";
-  document.getElementById("pro").classList.toggle("active", mode === "pro");
-  document.getElementById("int").classList.toggle("active", mode === "int");
-  document.getElementById("modeTitle").textContent =
+  $("pro").classList.toggle("active", mode === "pro");
+  $("int").classList.toggle("active", mode === "int");
+  $("modeTitle").textContent =
     mode === "pro" ? "Lenka – tryb profesjonalny" : "Lenka – tryb intymny";
 }
-function getToken() {
+function updateControls() {
+  const unavailable = busy || !conversationId;
+  for (const id of ["sendButton", "message", "pro", "int", "listenButton"]) {
+    $(id).disabled = unavailable;
+  }
+  $("speakButton").disabled = unavailable || !lastReply;
+  for (const id of ["newChatButton", "refreshButton", "conversationList", "logoutButton"]) {
+    $(id).disabled = busy;
+  }
+}
+function status(text = "") {
+  $("chatStatus").textContent = text;
+}
+function readToken() {
   const token = localStorage.getItem(TOKEN_KEY);
   const expires = Number(localStorage.getItem(EXPIRY_KEY) || 0);
-  if (!token || !expires || expires <= Date.now()) {
-    clearSession();
-    clearPrivateChat();
-    return null;
-  }
-  return token;
+  return /^[0-9a-f]{64}$/i.test(token || "") &&
+    Number.isFinite(expires) && expires > Date.now() ? token : null;
 }
 function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(EXPIRY_KEY);
+  clearTimeout(expiryTimer);
 }
 function clearPrivateChat() {
+  generation++;
+  busy = false;
   localStorage.removeItem("lenkaHistory");
   localStorage.removeItem("lenkaConversationId");
-  history = [];
-  conversationId = crypto.randomUUID();
-  lastReply = "Cieszę się, że tu jesteś.";
+  conversationId = null;
+  lastReply = "";
+  chat.replaceChildren();
+  $("message").value = "";
+  $("conversationList").replaceChildren(new Option("Wybierz rozmowę", ""));
+  if (recognition) {
+    try { recognition.abort(); } catch {}
+    recognition = null;
+  }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  status();
+  setMode("pro");
+  updateControls();
 }
 function showAuth(setupRequired, message = "") {
-  document.getElementById("appPanel").classList.add("hidden");
-  document.getElementById("authPanel").classList.remove("hidden");
-  document.getElementById("loginForm").classList.toggle("hidden", setupRequired);
-  document.getElementById("setupForm").classList.toggle("hidden", !setupRequired);
-  document.getElementById("authTitle").textContent =
+  clearPrivateChat();
+  $("appPanel").classList.add("hidden");
+  $("authPanel").classList.remove("hidden");
+  $("loginForm").classList.toggle("hidden", setupRequired);
+  $("setupForm").classList.toggle("hidden", !setupRequired);
+  $("authTitle").textContent =
     setupRequired ? "Pierwsza konfiguracja Lenki" : "Logowanie do Lenki";
-  document.getElementById("authError").textContent = message;
+  $("authError").textContent = message;
 }
-function showApp() {
-  document.getElementById("authPanel").classList.add("hidden");
-  document.getElementById("appPanel").classList.remove("hidden");
-  loadHistory();
+function expireSession(message = "Sesja wygasła. Zaloguj się ponownie.") {
+  clearSession();
+  showAuth(false, message);
 }
-function loadHistory() {
-  try {
-    history = JSON.parse(localStorage.getItem("lenkaHistory") || "[]");
-    if (!Array.isArray(history)) history = [];
-  } catch {
-    history = [];
-  }
-  chat.innerHTML = "";
-  if (!history.length) {
-    add("Cześć! Jestem Lenka. To początek naszej wspólnej aplikacji.", "l");
-  } else {
-    history.slice(-100).forEach(x => {
-      if (x && typeof x.text === "string") add(x.text, x.role === "assistant" ? "l" : "u");
-    });
-  }
+function scheduleExpiry() {
+  clearTimeout(expiryTimer);
+  const delay = Number(localStorage.getItem(EXPIRY_KEY)) - Date.now();
+  if (delay > 0) expiryTimer = setTimeout(() => {
+    if (!readToken()) expireSession();
+    else scheduleExpiry();
+  }, Math.min(delay + 10, 2147483647));
+}
+function requireToken() {
+  const token = readToken();
+  if (!token) expireSession();
+  return token;
+}
+function stillCurrent(token, version) {
+  return generation === version && readToken() === token;
 }
 async function apiRequest(payload, token = null) {
   const headers = { "Content-Type": "application/json" };
@@ -181,166 +227,322 @@ async function apiRequest(payload, token = null) {
     body: JSON.stringify(payload),
     cache: "no-store"
   });
-  let data = {};
-  try { data = await response.json(); } catch {}
-  if (!response.ok) throw new Error(data.error || "Błąd połączenia: " + response.status);
+  let data;
+  try { data = await response.json(); } catch { data = null; }
+  if (!response.ok || !data || typeof data !== "object") {
+    const error = new Error(data?.error || "Błąd połączenia: " + response.status);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 function saveSession(data) {
+  const expires = Date.parse(data.expiresAt);
+  if (!/^[0-9a-f]{64}$/i.test(data.token || "") ||
+      !Number.isFinite(expires) || expires <= Date.now()) {
+    throw new Error("Serwer nie zwrócił prawidłowej sesji.");
+  }
   localStorage.setItem(TOKEN_KEY, data.token);
-  localStorage.setItem(EXPIRY_KEY, String(Date.parse(data.expiresAt)));
+  localStorage.setItem(EXPIRY_KEY, String(expires));
+  scheduleExpiry();
+}
+function handleError(error, token, version) {
+  if (generation !== version) return;
+  if (!stillCurrent(token, version) || error.status === 401) {
+    // Nie usuwaj nowszej sesji utworzonej w innej karcie.
+    if (readToken() === token || !readToken()) expireSession();
+    else showAuth(false, "Sesja zmieniła się. Odśwież stronę.");
+    return;
+  }
+  status(error.message || "Nie udało się połączyć z Lenką.");
+}
+async function runOperation(work) {
+  if (busy) return;
+  const token = requireToken();
+  if (!token) return;
+  const version = generation;
+  busy = true;
+  status();
+  updateControls();
+  // Zatrzymaj nasłuchiwanie po zmianie rozmowy lub rozpoczęciu operacji.
+  if (recognition) {
+    try { recognition.abort(); } catch {}
+    recognition = null;
+  }
+  try {
+    await work(token, version);
+  } catch (error) {
+    handleError(error, token, version);
+  } finally {
+    if (generation === version) {
+      busy = false;
+      $("conversationList").value = conversationId || "";
+      updateControls();
+    }
+  }
+}
+async function loadConversations(token, version) {
+  const data = await apiRequest({ action: "list_conversations" }, token);
+  if (!stillCurrent(token, version)) return [];
+  if (!Array.isArray(data.conversations)) {
+    throw new Error("Serwer nie obsługuje jeszcze listy czatów.");
+  }
+  const list = $("conversationList");
+  list.replaceChildren(new Option("Wybierz rozmowę", ""));
+  for (const item of data.conversations) {
+    let title = item.title || "Nowy czat";
+    if (title === "Nowy czat") {
+      // Rozróżnienie czatów przed dodaniem nazw po stronie serwera.
+      title += " • " + String(item.id).slice(0, 8);
+    }
+    list.appendChild(new Option(title, item.id));
+  }
+  list.value = conversationId || "";
+  return data.conversations;
+}
+async function readConversation(id, token, version) {
+  const data = await apiRequest({ action: "get_conversation", conversationId: id }, token);
+  if (!stillCurrent(token, version)) return;
+  if (!Array.isArray(data.messages) || data.conversation?.id !== id) {
+    throw new Error("Serwer nie zwrócił prawidłowej historii czatu.");
+  }
+  const sameConversation = conversationId === id;
+  conversationId = id;
+  lastReply = "";
+  chat.replaceChildren();
+  if (!sameConversation) $("message").value = "";
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  for (const item of data.messages) {
+    add(item.content, item.role === "assistant" ? "l" : "u");
+    if (item.role === "assistant") lastReply = item.content;
+  }
+  setMode(data.messages.at(-1)?.mode || "pro");
+  $("conversationList").value = id;
+}
+async function makeConversation(token, version) {
+  const data = await apiRequest({ action: "create_conversation" }, token);
+  if (!stillCurrent(token, version)) return;
+  if (typeof data.conversationId !== "string" || !data.conversationId) {
+    throw new Error("Serwer nie potwierdził utworzenia rozmowy.");
+  }
+  await loadConversations(token, version);
+  if (stillCurrent(token, version)) await readConversation(data.conversationId, token, version);
+}
+async function openConversation(id) {
+  if (!id || busy) {
+    $("conversationList").value = conversationId || "";
+    return;
+  }
+  await runOperation((token, version) => readConversation(id, token, version));
+}
+async function createConversation() {
+  await runOperation(makeConversation);
+}
+async function refreshConversations() {
+  await runOperation(async (token, version) => {
+    const items = await loadConversations(token, version);
+    if (!stillCurrent(token, version)) return;
+    const selected = items.find(item => item.id === conversationId) || items[0];
+    if (selected) await readConversation(selected.id, token, version);
+    else await makeConversation(token, version);
+  });
+}
+async function showApp() {
+  clearPrivateChat();
+  $("authPanel").classList.add("hidden");
+  $("appPanel").classList.remove("hidden");
+  await refreshConversations();
 }
 async function initialize() {
   try {
     const response = await fetch(API, { cache: "no-store" });
     if (!response.ok) throw new Error("Nie udało się połączyć z serwerem Lenki.");
-    const status = await response.json();
-    if (status.setupRequired) {
+    const data = await response.json();
+    if (data.setupRequired === true) {
       clearSession();
-      clearPrivateChat();
       showAuth(true);
       return;
     }
-    const token = getToken();
+    const token = readToken();
     if (!token) {
+      clearSession();
       showAuth(false);
       return;
     }
     try {
       await apiRequest({ action: "session" }, token);
-      showApp();
-    } catch {
-      clearSession();
-      clearPrivateChat();
-      showAuth(false, "Sesja wygasła. Zaloguj się ponownie.");
+    } catch (error) {
+      if (error.status === 401) expireSession();
+      else showAuth(false, error.message + " Odśwież stronę, aby spróbować ponownie.");
+      return;
     }
+    if (readToken() !== token) return;
+    scheduleExpiry();
+    await showApp();
   } catch (error) {
     showAuth(false, error.message);
   }
 }
 async function setupAccount() {
-  const button = document.getElementById("setupButton");
-  const username = document.getElementById("setupEmail").value.trim();
-  const password = document.getElementById("setupPassword").value;
-  const setupKey = document.getElementById("setupKey").value;
+  const button = $("setupButton");
+  if (button.disabled) return;
+  const username = $("setupEmail").value.trim();
+  const password = $("setupPassword").value;
+  const setupKey = $("setupKey").value;
   if (!username || password.length < 12 || !setupKey) {
-    document.getElementById("authError").textContent =
+    $("authError").textContent =
       "Wypełnij wszystkie pola. Hasło musi mieć co najmniej 12 znaków.";
     return;
   }
   button.disabled = true;
+  $("authError").textContent = "";
   try {
     const data = await apiRequest({ action: "setup", username, password, setupKey });
     saveSession(data);
-    document.getElementById("setupPassword").value = "";
-    document.getElementById("setupKey").value = "";
-    showApp();
+    $("setupPassword").value = "";
+    $("setupKey").value = "";
+    await showApp();
   } catch (error) {
-    document.getElementById("authError").textContent = error.message;
+    $("authError").textContent = error.message;
   } finally {
     button.disabled = false;
   }
 }
 async function login() {
-  const button = document.getElementById("loginButton");
-  const username = document.getElementById("loginEmail").value.trim();
-  const password = document.getElementById("loginPassword").value;
+  const button = $("loginButton");
+  if (button.disabled) return;
+  const username = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
   if (!username || !password) {
-    document.getElementById("authError").textContent = "Wpisz adres e-mail i hasło.";
+    $("authError").textContent = "Wpisz adres e-mail i hasło.";
     return;
   }
   button.disabled = true;
+  $("authError").textContent = "";
   try {
     const data = await apiRequest({ action: "login", username, password });
     saveSession(data);
-    document.getElementById("loginPassword").value = "";
-    showApp();
+    $("loginPassword").value = "";
+    await showApp();
   } catch (error) {
-    document.getElementById("authError").textContent = error.message;
+    $("authError").textContent = error.message;
   } finally {
     button.disabled = false;
   }
 }
 async function logout() {
-  const token = getToken();
+  if (busy) return;
+  const token = readToken();
+  busy = true;
+  updateControls();
+  let message = "Wylogowano.";
   try {
     if (token) await apiRequest({ action: "logout" }, token);
-  } catch {}
-  clearSession();
-  clearPrivateChat();
-  chat.innerHTML = "";
-  showAuth(false, "Wylogowano.");
+  } catch (error) {
+    if (error.status !== 401) message = "Wylogowano lokalnie. Serwer nie potwierdził unieważnienia sesji.";
+  }
+  if (readToken() === token || !readToken()) clearSession();
+  showAuth(false, message);
 }
 async function send() {
-  const el = document.getElementById("message");
+  const el = $("message");
   const value = el.value.trim();
-  if (!value) return;
-  const token = getToken();
-  if (!token) {
-    showAuth(false, "Sesja wygasła. Zaloguj się ponownie.");
+  if (!value || busy) return;
+  if (!conversationId) {
+    status("Najpierw wybierz lub utwórz rozmowę.");
     return;
   }
-  add(value, "u");
-  history.push({ text: value, role: "user", mode });
-  localStorage.setItem("lenkaHistory", JSON.stringify(history));
-  el.value = "";
-  const thinking = document.createElement("div");
-  thinking.className = "msg l";
-  thinking.textContent = "Chwilkę, myślę...";
-  chat.appendChild(thinking);
-  chat.scrollTop = chat.scrollHeight;
-  document.getElementById("sendButton").disabled = true;
-  try {
-    const data = await apiRequest({
-      conversationId,
-      mode,
-      messages: history.map(x => ({
-        role: x.role || "user",
-        content: x.text
-      }))
-    }, token);
-    thinking.remove();
-    lastReply = data.reply || "Nie otrzymałam odpowiedzi.";
-    history.push({ text: lastReply, role: "assistant", mode });
-    localStorage.setItem("lenkaHistory", JSON.stringify(history));
-    add(lastReply, "l");
-  } catch (error) {
-    thinking.remove();
-    if (/sesj|zaloguj/i.test(error.message)) {
-      clearSession();
-      clearPrivateChat();
-      showAuth(false, error.message);
-    } else {
-      add("Błąd połączenia: " + error.message, "l");
-    }
-  } finally {
-    document.getElementById("sendButton").disabled = false;
+  if (value.length > 4000) {
+    status("Wiadomość może mieć najwyżej 4000 znaków.");
+    return;
   }
+  const id = conversationId;
+  const selectedMode = mode;
+  await runOperation(async (token, version) => {
+    const bubble = add(value, "u");
+    el.value = "";
+    const thinking = add("Chwilkę, myślę...", "l");
+    let data;
+    try {
+      data = await apiRequest({
+        action: "chat",
+        conversationId: id,
+        mode: selectedMode,
+        messages: [{ role: "user", content: value }]
+      }, token);
+    } catch (error) {
+      thinking.remove();
+      bubble.remove();
+      if (stillCurrent(token, version) && error.status !== 401) {
+        el.value = value;
+        throw new Error(error.message + " Odśwież rozmowę przed ponownym wysłaniem — zapis mógł już nastąpić.");
+      }
+      throw error;
+    }
+    if (!stillCurrent(token, version)) return;
+    thinking.remove();
+    lastReply = typeof data.reply === "string" ? data.reply : "Nie otrzymałam odpowiedzi.";
+    add(lastReply, "l");
+    try {
+      await loadConversations(token, version);
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (stillCurrent(token, version)) status("Odpowiedź odebrana. Nie udało się odświeżyć listy rozmów.");
+    }
+  });
 }
 function speakLast() {
+  if (busy || !lastReply || !readToken()) return;
   if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(lastReply);
     utterance.lang = "pl-PL";
     speechSynthesis.speak(utterance);
-  }
+  } else status("Odtwarzanie głosu nie jest dostępne w tej przeglądarce.");
 }
 function listen() {
+  if (busy || !conversationId || recognition || !requireToken()) return;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) {
-    alert("Rozpoznawanie mowy nie jest dostępne w tej przeglądarce.");
+    status("Rozpoznawanie mowy nie jest dostępne w tej przeglądarce.");
     return;
   }
-  const recognition = new Recognition();
-  recognition.lang = "pl-PL";
-  recognition.onresult = event => {
-    document.getElementById("message").value = event.results[0][0].transcript;
+  const token = readToken();
+  const version = generation;
+  const id = conversationId;
+  const active = new Recognition();
+  recognition = active;
+  active.lang = "pl-PL";
+  active.onresult = event => {
+    if (recognition !== active || !stillCurrent(token, version) ||
+        busy || id !== conversationId) return;
+    recognition = null;
+    $("message").value = event.results[0][0].transcript.slice(0, 4000);
     send();
   };
-  recognition.start();
+  active.onerror = () => {
+    if (recognition === active) status("Nie udało się rozpoznać mowy.");
+  };
+  active.onend = () => { if (recognition === active) recognition = null; };
+  try { active.start(); } catch {
+    recognition = null;
+    status("Nie udało się uruchomić mikrofonu.");
+  }
 }
-document.getElementById("message").addEventListener("keydown", event => {
-  if (event.key === "Enter") send();
+$("message").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) send();
 });
+window.addEventListener("storage", event => {
+  if (event.key === TOKEN_KEY || event.key === EXPIRY_KEY || event.key === null) {
+    showAuth(false, "Sesja zmieniła się w innej karcie. Odśwież stronę.");
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("appPanel").classList.contains("hidden") && !readToken()) {
+    expireSession();
+  }
+});
+updateControls();
 initialize();
 </script>
 </body>
