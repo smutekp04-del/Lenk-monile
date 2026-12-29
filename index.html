@@ -272,6 +272,52 @@ async function apiRequest(payload, token = null) {
   }
   return data;
 }
+// POST + NDJSON: prawdziwe fragmenty odpowiedzi z Workera.
+// Starszy Worker zwróci zwykły JSON, który nadal obsługujemy.
+async function apiChatStream(payload, token, onDelta, isCurrent) {
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+token};
+  const aborter=new AbortController();
+  const response=await fetch(API,{method:"POST",headers,cache:"no-store",
+    body:JSON.stringify({...payload,stream:true}),signal:aborter.signal});
+  if(!response.ok || !response.headers.get("content-type")?.includes("application/x-ndjson")){
+    let data;try{data=await response.json();}catch{data=null;}
+    if(!response.ok || !data || typeof data!=="object"){
+      const error=new Error(data?.error||"Błąd połączenia: "+response.status);error.status=response.status;throw error;
+    }
+    return data;
+  }
+  if(!response.body)throw new Error("Strumień odpowiedzi nie jest dostępny.");
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer="",doneData=null,started=false;
+  function line(raw){
+    if(!raw.trim())return;
+    if(doneData)throw new Error("Nieprawidłowy koniec odpowiedzi.");
+    let event;try{event=JSON.parse(raw);}catch{throw new Error("Nieprawidłowy fragment odpowiedzi.");}
+    if(event.type==="start"){started=true;return;}
+    if(event.type==="error"){const error=new Error(event.error||"Odpowiedź przerwana.");error.status=event.status;throw error;}
+    if(!started)throw new Error("Brak początku strumienia.");
+    if(event.type==="delta" && typeof event.text==="string"){onDelta(event.text);return;}
+    if(event.type==="done" && typeof event.data?.reply==="string"){doneData=event.data;return;}
+    throw new Error("Nieprawidłowy typ zdarzenia.");
+  }
+  try{
+    while(!doneData){
+      if(!isCurrent()){aborter.abort();throw new Error("Rozmowa lub sesja się zmieniła.");}
+      const {value,done}=await reader.read();
+      if(done)break;
+      if(!isCurrent()){aborter.abort();throw new Error("Rozmowa lub sesja się zmieniła.");}
+      buffer+=decoder.decode(value,{stream:true});
+      if(buffer.length>256000)throw new Error("Fragment odpowiedzi jest zbyt duży.");
+      let n;
+      while((n=buffer.indexOf("\n"))>=0){
+        line(buffer.slice(0,n));buffer=buffer.slice(n+1);if(doneData)break;
+      }
+    }
+    if(!doneData){buffer+=decoder.decode();if(buffer.trim())line(buffer);}
+    if(!doneData)throw new Error("Połączenie zostało przerwane przed zakończeniem odpowiedzi.");
+    return doneData;
+  }finally{try{await reader.cancel();}catch{}try{reader.releaseLock();}catch{}}
+}
 function saveSession(data) {
   const expires = Date.parse(data.expiresAt);
   if (!/^[0-9a-f]{64}$/i.test(data.token || "") ||
@@ -667,17 +713,23 @@ async function send() {
   const id = conversationId;
   const selectedMode = mode;
   await runOperation(async (token, version) => {
+    chat.querySelectorAll(".continue-reply").forEach(button=>button.remove());
     const bubble = add(value, "u");
     el.value = "";
     const thinking = add("Chwilkę, myślę...", "l");
-    let data;
+    let data, liveText="";
     try {
-      data = await apiRequest({
+      data = await apiChatStream({
         action: "chat",
         conversationId: id,
         mode: selectedMode,
         messages: [{ role: "user", content: value }]
-      }, token);
+      }, token, delta=>{
+        if(!stillCurrent(token,version)||id!==conversationId)return;
+        liveText+=delta;
+        thinking.textContent=liveText;
+        chat.scrollTop=chat.scrollHeight;
+      },()=>stillCurrent(token,version)&&id===conversationId);
     } catch (error) {
       thinking.remove();
       bubble.remove();
@@ -688,9 +740,20 @@ async function send() {
       throw error;
     }
     if (!stillCurrent(token, version)) return;
-    thinking.remove();
     lastReply = typeof data.reply === "string" ? data.reply : "Nie otrzymałam odpowiedzi.";
-    add(lastReply, "l");
+    // Ostateczny komunikat z serwera jest autorytatywny: nie dubluj szkicu.
+    thinking.textContent=lastReply;
+    chat.scrollTop=chat.scrollHeight;
+    if(data.replyTruncated===true){
+      const button=document.createElement("button");
+      button.type="button";button.className="continue-reply";button.textContent="Kontynuuj odpowiedź";
+      button.addEventListener("click",()=>{
+        if(busy||id!==conversationId||!stillCurrent(token,version))return;
+        el.value="Kontynuuj od miejsca, w którym odpowiedź została ucięta. Nie powtarzaj poprzedniej części.";
+        button.remove();send();
+      });
+      chat.appendChild(button);chat.scrollTop=chat.scrollHeight;
+    }
     try {
       await loadConversations(token, version);
     } catch (error) {
