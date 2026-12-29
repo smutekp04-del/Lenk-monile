@@ -141,6 +141,7 @@ const $ = id => document.getElementById(id);
 const chat = $("chat");
 let mode = "pro";
 let lastReply = "";
+let requestIdSupported = false;
 let conversationId = null;
 let conversationTitle = "";
 let conversationState = null;
@@ -225,6 +226,7 @@ function clearPrivateChat() {
   updateControls();
 }
 function showAuth(setupRequired, message = "") {
+  requestIdSupported=false;
   clearPrivateChat();
   $("appPanel").classList.add("hidden");
   $("authPanel").classList.remove("hidden");
@@ -624,7 +626,8 @@ async function initialize() {
       return;
     }
     try {
-      await apiRequest({ action: "session" }, token);
+      const session=await apiRequest({ action: "session" }, token);
+      requestIdSupported=session.requestIdSupported===true;
     } catch (error) {
       if (error.status === 401) expireSession();
       else showAuth(false, error.message + " Odśwież stronę, aby spróbować ponownie.");
@@ -653,6 +656,7 @@ async function setupAccount() {
   try {
     const data = await apiRequest({ action: "setup", username, password, setupKey });
     saveSession(data);
+    requestIdSupported=data.requestIdSupported===true;
     $("setupPassword").value = "";
     $("setupKey").value = "";
     await showApp();
@@ -676,6 +680,7 @@ async function login() {
   try {
     const data = await apiRequest({ action: "login", username, password });
     saveSession(data);
+    requestIdSupported=data.requestIdSupported===true;
     $("loginPassword").value = "";
     await showApp();
   } catch (error) {
@@ -698,6 +703,36 @@ async function logout() {
   if (readToken() === token || !readToken()) clearSession();
   showAuth(false, message);
 }
+// Przetrwa odświeżenie tej samej karty. Nie przechowujemy tekstu wiadomości.
+async function pendingChatRequest(token,id,selectedMode,value) {
+  if(!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
+    if(requestIdSupported)throw new Error("Przeglądarka nie obsługuje bezpiecznych identyfikatorów.");
+    return null;
+  }
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([token,id,selectedMode,value])));
+  const key="lenkaPending:"+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+  let existing;
+  try{existing=sessionStorage.getItem(key);}catch{
+    if(requestIdSupported)throw new Error("Nie można zachować identyfikatora wiadomości. Włącz pamięć sesji przeglądarki.");
+    return null;
+  }
+  if(existing&&!requestIdSupported)throw new Error("Serwer nie potwierdził obsługi bezpiecznego odzyskiwania. Sprawdź historię rozmowy; nie ponawiam wiadomości.");
+  if(!requestIdSupported)return null;
+  const requestId=existing||crypto.randomUUID();
+  sessionStorage.setItem(key,requestId);
+  return {key,requestId};
+}
+
+function addContinuationButton(id,token,version){
+      const button=document.createElement("button");
+      button.type="button";button.className="continue-reply";button.textContent="Kontynuuj odpowiedź";
+      button.addEventListener("click",()=>{
+        if(busy||id!==conversationId||!stillCurrent(token,version))return;
+        $("message").value="Kontynuuj od miejsca, w którym odpowiedź została ucięta. Nie powtarzaj poprzedniej części.";
+        button.remove();send();
+      });
+      chat.appendChild(button);chat.scrollTop=chat.scrollHeight;
+}
 async function send() {
   const el = $("message");
   const value = el.value.trim();
@@ -713,6 +748,8 @@ async function send() {
   const id = conversationId;
   const selectedMode = mode;
   await runOperation(async (token, version) => {
+    const pending=await pendingChatRequest(token,id,selectedMode,value);
+    if(!stillCurrent(token,version)||id!==conversationId)return;
     chat.querySelectorAll(".continue-reply").forEach(button=>button.remove());
     const bubble = add(value, "u");
     el.value = "";
@@ -723,6 +760,7 @@ async function send() {
         action: "chat",
         conversationId: id,
         mode: selectedMode,
+        ...(pending?{requestId:pending.requestId}:{}),
         messages: [{ role: "user", content: value }]
       }, token, delta=>{
         if(!stillCurrent(token,version)||id!==conversationId)return;
@@ -735,25 +773,33 @@ async function send() {
       bubble.remove();
       if (stillCurrent(token, version) && error.status !== 401) {
         el.value = value;
-        throw new Error(error.message + " Odśwież rozmowę przed ponownym wysłaniem — zapis mógł już nastąpić.");
+        throw new Error(error.message + (pending ? " Ponowienie tego samego tekstu w tej karcie użyje tego samego identyfikatora." : " Odśwież rozmowę przed ponownym wysłaniem — zapis mógł już nastąpić."));
       }
       throw error;
     }
     if (!stillCurrent(token, version)) return;
+    if(pending && data.requestId!==pending.requestId) {
+      // Możliwy rollback Workera: nie ponawiaj automatycznie.
+      thinking.remove();bubble.remove();el.value=value;
+      throw new Error("Serwer nie potwierdził identyfikatora wiadomości. Sprawdź historię; nie ponawiaj automatycznie.");
+    }
+    if(data.requestReplayed===true) {
+      // Historia mogła zostać już odświeżona, więc nie dodajemy kolejnego dymka.
+      thinking.remove();bubble.remove();
+      try{await readConversation(id,token,version);}
+      catch(error){el.value=value;throw error;}
+      if(!stillCurrent(token,version)||id!==conversationId)return;
+      if(pending)sessionStorage.removeItem(pending.key);
+      if(data.replyTruncated===true && lastReply===data.reply)addContinuationButton(id,token,version);
+      status("Odzyskano zapisaną odpowiedź bez ponownego uruchamiania AI.");
+      return;
+    }
+    if(pending)sessionStorage.removeItem(pending.key);
     lastReply = typeof data.reply === "string" ? data.reply : "Nie otrzymałam odpowiedzi.";
     // Ostateczny komunikat z serwera jest autorytatywny: nie dubluj szkicu.
     thinking.textContent=lastReply;
     chat.scrollTop=chat.scrollHeight;
-    if(data.replyTruncated===true){
-      const button=document.createElement("button");
-      button.type="button";button.className="continue-reply";button.textContent="Kontynuuj odpowiedź";
-      button.addEventListener("click",()=>{
-        if(busy||id!==conversationId||!stillCurrent(token,version))return;
-        el.value="Kontynuuj od miejsca, w którym odpowiedź została ucięta. Nie powtarzaj poprzedniej części.";
-        button.remove();send();
-      });
-      chat.appendChild(button);chat.scrollTop=chat.scrollHeight;
-    }
+    if(data.replyTruncated===true)addContinuationButton(id,token,version);
     try {
       await loadConversations(token, version);
     } catch (error) {
