@@ -34,7 +34,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 .error{color:#ffb5bd;min-height:20px;font-size:14px;margin:8px 0}
 .small{color:#bbaeba;font-size:12px;line-height:1.45}
 .hidden{display:none!important}
-.topline{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
+.topline{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
 .topline button{padding:9px 12px;font-size:13px}
 #conversationList{
   width:100%;
@@ -56,6 +56,20 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 #conversationActions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 #conversationActions button{padding:9px 12px;font-size:13px}
 #deleteChatButton{background:#63323d;color:#fff0f2}
+#diagPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
+#diagPanel h3{margin:0;font-size:17px}
+#diagServices{padding:0;list-style:none;margin:8px 0}
+#diagServices li{padding:9px 0;border-bottom:1px solid #65475b;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+#diagLast,#diagFlags{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+#diagPanel button{padding:9px 12px;font-size:13px}
+#memoryPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
+#memoryPanel h3{margin:0;font-size:17px}
+#memoryRows{padding:0;list-style:none;margin:8px 0}
+#memoryRows li{padding:10px 0;border-bottom:1px solid #65475b;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+#memoryRows .small{display:block;margin-top:3px}
+#memoryPanel button{padding:9px 12px;font-size:13px}
+#memoryPanel input{margin:6px 0}
+#diagTitle{text-align:left}
 </style>
 </head>
 <body>
@@ -89,8 +103,40 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 <section id="appPanel" class="hidden">
   <div class="topline">
     <span class="small">Prywatna sesja Lenki</span>
+    <button type="button" id="memoryButton" onclick="openMemoryBrowser()">Pamięć Lenki</button>
+    <button type="button" id="diagnosticsButton" onclick="openDiagnostics()">Sprawdź silniki</button>
     <button type="button" id="logoutButton" onclick="logout()">Wyloguj</button>
   </div>
+  <section id="memoryPanel" class="hidden" aria-label="Pamięć Lenki">
+    <div class="topline">
+      <h3>Pamięć długoterminowa</h3>
+      <button id="memoryClose" type="button" onclick="closeMemoryBrowser()">Zamknij</button>
+    </div>
+    <p class="small">Aktywne wspomnienia bezpośrednio z bazy. Podgląd tylko do odczytu, bez AI. Nie są to odpowiedzi modelu.</p>
+    <label for="memoryQuery" class="small">Szukaj w treści, kategorii lub projekcie</label>
+    <input id="memoryQuery" maxlength="100" autocomplete="off" placeholder="Np. granatowy">
+    <button id="memorySearch" type="button" onclick="searchMemories()">Szukaj / odśwież</button>
+    <div id="memoryStatus" class="small" role="status"></div>
+    <ul id="memoryRows"></ul>
+    <div class="topline">
+      <button id="memoryPrev" type="button" onclick="previousMemoryPage()">Poprzednia</button>
+      <button id="memoryNext" type="button" onclick="nextMemoryPage()">Następna</button>
+    </div>
+  </section>
+  <section id="diagPanel" class="hidden" aria-label="Diagnostyka Lenki">
+    <div class="topline">
+      <h3 id="diagTitle">Silniki i szybkość</h3>
+      <button id="diagClose" type="button" onclick="closeDiagnostics()">Zamknij</button>
+    </div>
+    <p class="small">Sprawdzenie konfiguracji nie uruchamia modeli AI. Nie sprawdza aktualnych sald, cen ani liczby pozostałych neuronów.</p>
+    <div id="diagStatus" class="small" role="status"></div>
+    <ul id="diagServices"></ul>
+    <div id="diagFlags" class="small"></div>
+    <hr>
+    <strong>Ostatnia odebrana odpowiedź w tej sesji</strong>
+    <div id="diagLast" class="small">Brak pomiaru.</div>
+    <button id="diagRefresh" type="button" onclick="openDiagnostics()">Odśwież konfigurację</button>
+  </section>
  <div class="topline">
   <button id="newChatButton" onclick="createConversation()">+ Nowy czat</button>
   <button id="refreshButton" onclick="refreshConversations()">Odśwież rozmowy</button>
@@ -141,6 +187,8 @@ const $ = id => document.getElementById(id);
 const chat = $("chat");
 let mode = "pro";
 let lastReply = "";
+let lastMetrics = null;
+let memoryBrowserOpen=false,memorySearchText="",memoryPages=[null],memoryNextCursor=null;
 let requestIdSupported = false;
 let conversationId = null;
 let conversationTitle = "";
@@ -182,9 +230,11 @@ function updateControls() {
   $("currentChatTitle").textContent = conversationId ?
     "Otwarta rozmowa: " + conversationTitle +
     (readOnly ? " (archiwum — tylko odczyt)" : "") : "";
-  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton"]) {
+  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton", "diagnosticsButton", "diagRefresh", "diagClose","memoryButton","memorySearch","memoryQuery"]) {
     $(id).disabled = busy;
   }
+  $("memoryPrev").disabled=busy||!memoryBrowserOpen||memoryPages.length<=1;
+  $("memoryNext").disabled=busy||!memoryBrowserOpen||memoryNextCursor===null;
 }
 function status(text = "") {
   $("chatStatus").textContent = text;
@@ -213,6 +263,11 @@ function clearPrivateChat() {
   $("conversationView").value = "active";
   $("conversationSearch").value = "";
   lastReply = "";
+  lastMetrics=null;
+  resetMemoryBrowser();
+  $("diagPanel").classList.add("hidden");
+  $("diagStatus").textContent="";$("diagFlags").textContent="";$("diagServices").replaceChildren();
+  renderLastMetrics();
   chat.replaceChildren();
   $("message").value = "";
   $("conversationList").replaceChildren(new Option("Wybierz rozmowę", ""));
@@ -704,6 +759,141 @@ async function logout() {
   showAuth(false, message);
 }
 // Przetrwa odświeżenie tej samej karty. Nie przechowujemy tekstu wiadomości.
+function resetMemoryBrowser(){
+  memoryBrowserOpen=false;memorySearchText="";memoryPages=[null];memoryNextCursor=null;
+  $("memoryPanel").classList.add("hidden");$("memoryQuery").value="";
+  $("memoryRows").replaceChildren();$("memoryStatus").textContent="";
+}
+function closeMemoryBrowser(){
+  resetMemoryBrowser();updateControls();
+}
+async function openMemoryBrowser(){
+  if(busy)return;
+  resetMemoryBrowser();$("diagPanel").classList.add("hidden");
+  memoryBrowserOpen=true;$("memoryPanel").classList.remove("hidden");
+  await loadMemoryPage([null],"");
+}
+async function searchMemories(){
+  if(busy||!memoryBrowserOpen)return;
+  const query=$("memoryQuery").value.trim();
+  if(query.length>100){$("memoryStatus").textContent="Fraza może mieć najwyżej 100 znaków.";return;}
+  await loadMemoryPage([null],query);
+}
+async function previousMemoryPage(){
+  if(busy||!memoryBrowserOpen||memoryPages.length<=1)return;
+  await loadMemoryPage(memoryPages.slice(0,-1),memorySearchText);
+}
+async function nextMemoryPage(){
+  if(busy||!memoryBrowserOpen||memoryNextCursor===null)return;
+  await loadMemoryPage([...memoryPages,memoryNextCursor],memorySearchText);
+}
+async function loadMemoryPage(pages,query){
+  await runOperation(async(token,version)=>{
+    $("memoryRows").replaceChildren();$("memoryStatus").textContent="Odczytuję bazę…";
+    memoryNextCursor=null;
+    try{
+      const data=await apiRequest({action:"list_memories",query,beforeId:pages.at(-1)},token);
+      if(!stillCurrent(token,version)||!memoryBrowserOpen)return;
+      if(!Array.isArray(data.memories)||data.memories.length>20||
+        (data.nextBeforeId!==null&&(!Number.isSafeInteger(data.nextBeforeId)||data.nextBeforeId<=0))){
+        throw new Error("Nieprawidłowa odpowiedź bazy.");
+      }
+      for(const row of data.memories){
+        if(!row||!Number.isSafeInteger(row.id)||typeof row.content!=="string")throw new Error("Nieprawidłowy wpis pamięci.");
+        const entry=document.createElement("li"),content=document.createElement("div"),meta=document.createElement("span");
+        content.textContent="#"+row.id+" — "+row.content;
+        meta.className="small";
+        meta.textContent=[row.memory_type,row.category,row.importance!=null?"ważność "+row.importance:null,
+          row.project_name?"projekt: "+row.project_name:null,row.confidence?"pewność: "+row.confidence:null]
+          .filter(v=>v!=null&&v!=="").join(" · ");
+        entry.appendChild(content);entry.appendChild(meta);$("memoryRows").appendChild(entry);
+      }
+      memoryPages=pages;memorySearchText=query;memoryNextCursor=data.nextBeforeId;
+      $("memoryQuery").value=query;
+      $("memoryStatus").textContent=data.memories.length?
+        "Strona "+pages.length+" · "+data.memories.length+" aktywnych wspomnień.":
+        "Nie znaleziono aktywnych wspomnień.";
+    }catch(error){
+      if(error.status===401)throw error;
+      if(stillCurrent(token,version)&&memoryBrowserOpen){
+        $("memoryRows").replaceChildren();
+        $("memoryStatus").textContent=error.status===403?
+          "Podgląd jest dostępny wyłącznie w bazie z jednym kontem właściciela.":
+          "Nie udało się odczytać pamięci. Spróbuj ponownie.";
+      }
+    }
+  });
+}
+const diagServiceNames={
+  cloudflare:"Cloudflare · Gemma",cloudflare_glm:"Cloudflare · GLM (wspólny limit Gemmy)",
+  groq_fast:"Groq · szybki (wspólny model z pamięcią)",groq:"Groq",requesty:"Requesty",
+  openrouter:"OpenRouter · bezpłatny router",kilo:"Kilo",openrouter_paid:"OpenRouter · zapas płatny",
+  local_greeting:"Odpowiedź lokalna (bez AI)",local_calculator:"Kalkulator lokalny (bez AI)"
+};
+const diagStates={not_configured:"Wyłączony / brak konfiguracji",policy_disabled:"Zablokowany przez ustawienia prywatności",
+  not_selected:"Nie wybrano",configured_unverified:"Skonfigurowany — nie sprawdzono w usłudze",
+  cooldown:"Tymczasowo wstrzymany w tym egzemplarzu Workera"};
+const numeric=value=>Number.isFinite(value)&&value>=0?value:null;
+const secs=value=>numeric(value)===null?"brak danych":(value/1000).toFixed(2)+" s";
+function safeDiagName(id){return Object.hasOwn(diagServiceNames,id)?diagServiceNames[id]:"Nieznany silnik";}
+function renderLastMetrics(){
+  if(!lastMetrics){$("diagLast").textContent="Brak pomiaru.";return;}
+  const lines=["Czas do pełnej odpowiedzi na urządzeniu: "+secs(lastMetrics.clientMs)];
+  if(lastMetrics.firstMs!==null)lines.push("Do pierwszego fragmentu: "+secs(lastMetrics.firstMs));
+  const stats=lastMetrics.server;
+  if(stats&&lastMetrics.replayed)lines.push("Odzyskano zapis: dane modelu pochodzą z pierwotnego żądania.");
+  if(stats){
+    lines.push("Czas Workera przed zapisem: "+secs(stats.serverMs));
+    for(const [kind,label] of [["chat","Czat"],["memory","Pamięć"]]){
+      const m=stats[kind];
+      if(!m){lines.push(label+": brak pomiaru wywołania");continue;}
+      lines.push(label+": "+safeDiagName(m.provider)+" · droga do wyniku "+secs(m.routeMs));
+      lines.push("Tokeny: wejście "+(numeric(m.input)??"brak danych")+", wyjście "+(numeric(m.output)??"brak danych"));
+    }
+    lines.push("Tokeny nie są liczbą neuronów; brak danych o kosztach i próbach awaryjnych.");
+  }else lines.push("Worker nie udostępnił danych modelu.");
+  $("diagLast").textContent=lines.join("\n");
+}
+function closeDiagnostics(){
+  if(busy)return;
+  $("diagPanel").classList.add("hidden");
+}
+async function openDiagnostics(){
+  if(busy)return;
+  resetMemoryBrowser();
+  $("diagPanel").classList.remove("hidden");
+  $("diagServices").replaceChildren();$("diagFlags").textContent="";
+  $("diagStatus").textContent="Sprawdzam konfigurację…";renderLastMetrics();
+  const selectedMode=mode;
+  await runOperation(async(token,version)=>{
+    try{
+      const data=await apiRequest({action:"diagnostics",mode:selectedMode},token);
+      if(!stillCurrent(token,version))return;
+      if(!Array.isArray(data.services)||data.mode!==selectedMode)throw new Error("Nieprawidłowy raport konfiguracji.");
+      $("diagStatus").textContent="Konfiguracja trybu "+(selectedMode==="int"?"intymnego.":"profesjonalnego.");
+      for(const row of data.services){
+        if(!row||!Object.hasOwn(diagServiceNames,row.id))continue;
+        const line=document.createElement("li");
+        const label=x=>{
+          const state=Object.hasOwn(diagStates,x?.state)?diagStates[x.state]:"Brak danych";
+          return state+(x?.state==="cooldown"&&numeric(x.retrySeconds)!==null?" (około "+Math.ceil(x.retrySeconds/60)+" min)":"");
+        };
+        line.textContent=safeDiagName(row.id)+"\nCzat: "+label(row.chat)+"\nPamięć: "+label(row.memory);
+        $("diagServices").appendChild(line);
+      }
+      const f=data.flags||{};
+      $("diagFlags").textContent="Pamięć równoległa: "+(f.parallelMemory===true?"włączona":"wyłączona")+
+        "\nPowitania lokalne: "+(f.localGreeting===true?"włączone":"wyłączone")+
+        "\nKalkulator lokalny: "+(f.localCalculator===true?"włączony":"wyłączony / brak informacji")+
+        "\nOdzyskiwanie żądań: "+(data.retryStorageReady===true?"tabela dostępna":"nie potwierdzono tabeli")+
+        "\nLimit neuronów i saldo: nie sprawdzono. Odśwież po zmianie trybu.";
+    }catch(error){
+      if(error.status===401)throw error;
+      if(stillCurrent(token,version))$("diagStatus").textContent="Nie można pobrać diagnostyki. Sprawdź wersję Workera lub połączenie.";
+    }
+  });
+}
+
 async function pendingChatRequest(token,id,selectedMode,value) {
   if(!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
     if(requestIdSupported)throw new Error("Przeglądarka nie obsługuje bezpiecznych identyfikatorów.");
@@ -754,7 +944,8 @@ async function send() {
     const bubble = add(value, "u");
     el.value = "";
     const thinking = add("Chwilkę, myślę...", "l");
-    let data, liveText="";
+    let data, liveText="", firstMs=null;
+    const clientStartedAt=Date.now();
     try {
       data = await apiChatStream({
         action: "chat",
@@ -764,6 +955,7 @@ async function send() {
         messages: [{ role: "user", content: value }]
       }, token, delta=>{
         if(!stillCurrent(token,version)||id!==conversationId)return;
+        if(firstMs===null)firstMs=Math.max(0,Date.now()-clientStartedAt);
         liveText+=delta;
         thinking.textContent=liveText;
         chat.scrollTop=chat.scrollHeight;
@@ -783,6 +975,9 @@ async function send() {
       thinking.remove();bubble.remove();el.value=value;
       throw new Error("Serwer nie potwierdził identyfikatora wiadomości. Sprawdź historię; nie ponawiaj automatycznie.");
     }
+    lastMetrics={clientMs:Math.max(0,Date.now()-clientStartedAt),firstMs,
+      server:data.aiMetrics||null,replayed:data.requestReplayed===true};
+    renderLastMetrics();
     if(data.requestReplayed===true) {
       // Historia mogła zostać już odświeżona, więc nie dodajemy kolejnego dymka.
       thinking.remove();bubble.remove();
@@ -846,6 +1041,7 @@ function listen() {
     status("Nie udało się uruchomić mikrofonu.");
   }
 }
+$("memoryQuery").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing)searchMemories();});
 $("message").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.isComposing) send();
 });
@@ -855,6 +1051,7 @@ window.addEventListener("storage", event => {
   }
 });
 document.addEventListener("visibilitychange", () => {
+  if(document.hidden&&memoryBrowserOpen){resetMemoryBrowser();updateControls();}
   if (!document.hidden && !$("appPanel").classList.contains("hidden") && !readToken()) {
     expireSession();
   }
