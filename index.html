@@ -68,6 +68,28 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 #memoryRows li{padding:10px 0;border-bottom:1px solid #65475b;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
 #memoryRows .small{display:block;margin-top:3px}
 #memoryPanel button{padding:9px 12px;font-size:13px}
+#dotPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
+#dotPanel h3{margin:0;font-size:17px}
+#dotJobs{display:grid;gap:8px;margin:10px 0}
+#dotJobs article{background:#493344;padding:12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#dotPanel button{padding:9px 12px;font-size:13px}
+#dotPanel input,#dotPanel select{width:100%;margin:5px 0;padding:10px;border-radius:10px;background:#29212d;color:#fff;border:1px solid #65475b}
+#dotNote{white-space:pre-wrap}
+#dotDialogue{max-height:300px;overflow:auto;background:#29212d;border-radius:12px;padding:8px;margin:6px 0}
+#dotDialogue .msg{max-width:95%}
+#dotDialogueHint{white-space:pre-wrap}
+#notifyPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
+#notifyRows{display:grid;gap:8px;margin:10px 0}
+#notifyRows article{background:#493344;padding:11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#notifyRows button{padding:8px;font-size:13px;margin:6px 6px 0 0}
+#notifyDetail{white-space:pre-wrap;overflow-wrap:anywhere;background:#29212d;padding:10px;border-radius:10px}
+#notifyDetail:empty{display:none}
+#notifyBanner:empty{display:none}
+#notifyBanner{padding:8px;border-radius:9px;background:#493344;margin:8px 0}
+#backupPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
+#backupPanel h3{margin:0;font-size:17px}
+#backupPanel button{padding:9px 12px;font-size:13px;margin:5px 0}
+#backupStatus{white-space:pre-wrap;overflow-wrap:anywhere}
 #memoryPanel input{margin:6px 0}
 #diagTitle{text-align:left}
 </style>
@@ -103,10 +125,85 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 <section id="appPanel" class="hidden">
   <div class="topline">
     <span class="small">Prywatna sesja Lenki</span>
+    <button type="button" id="backupButton" onclick="openBackupPanel()">Kopia zapasowa</button>
+    <button type="button" id="notifyButton" onclick="openNotifications()">Powiadomienia</button>
+    <button type="button" id="dotButton" onclick="openDot()">Dot Lenki</button>
     <button type="button" id="memoryButton" onclick="openMemoryBrowser()">Pamięć Lenki</button>
     <button type="button" id="diagnosticsButton" onclick="openDiagnostics()">Sprawdź silniki</button>
     <button type="button" id="logoutButton" onclick="logout()">Wyloguj</button>
   </div>
+  <section id="backupPanel" class="hidden" aria-label="Kopia zapasowa">
+    <div class="topline"><h3>Kopia zapasowa danych</h3><button id="backupClose" type="button" onclick="closeBackupPanel()">Zamknij</button></div>
+    <p class="small">Pamięć, projekty, rozmowy i Dot. Hasło kopii pozostaje w przeglądarce; nie wysyłamy go do Workera. Użyj odrębnego silnego hasła (np. kilku losowych słów). Bez niego nie odzyskasz pliku. To eksport, nie automatyczne przywracanie.</p>
+    <label for="backupPassword" class="small">Hasło kopii (16–128 znaków)</label>
+    <input id="backupPassword" type="password" maxlength="128" autocomplete="new-password">
+    <label for="backupConfirm" class="small">Powtórz hasło</label>
+    <input id="backupConfirm" type="password" maxlength="128" autocomplete="new-password">
+    <button id="backupCreate" type="button" onclick="prepareBackupFile()">Utwórz zaszyfrowaną kopię</button>
+    <button id="backupDownload" type="button" onclick="downloadBackupFile()" disabled>Pobierz plik kopii</button>
+    <hr>
+    <label for="backupCheckFile" class="small">Sprawdź istniejącą kopię lokalnie</label>
+    <input type="file" id="backupCheckFile" accept=".json,application/json">
+    <input id="backupVerifyPassword" type="password" maxlength="128" autocomplete="off" placeholder="Hasło kopii" aria-label="Hasło kopii do sprawdzenia">
+    <button id="backupVerify" type="button" onclick="verifyBackupFile()">Sprawdź kopię</button>
+    <div id="backupStatus" class="small" role="status"></div>
+  </section>
+  <div id="notifyBanner" class="small" role="status"></div>
+  <section id="notifyPanel" class="hidden" aria-label="Powiadomienia Dota">
+    <div class="topline">
+      <strong>Powiadomienia Dota</strong>
+      <button id="notifyClose" type="button" onclick="closeNotifications()">Zamknij</button>
+    </div>
+    <p class="small">Wyniki ukończonych zadań. Nieprzeczytane pozostają widoczne na kolejnych urządzeniach po zalogowaniu. Bez powiadomień poza aplikacją.</p>
+    <label for="notifyFilter" class="small">Widok</label>
+    <select id="notifyFilter" onchange="changeNotificationFilter()">
+      <option value="unread">Nieprzeczytane</option>
+      <option value="all">Wszystkie</option>
+    </select>
+    <button id="notifyRefresh" type="button" onclick="changeNotificationFilter()">Odśwież</button>
+    <div id="notifyStatus" class="small" role="status"></div>
+    <div id="notifyDetail" class="small" aria-live="polite"></div>
+    <div id="notifyRows"></div>
+    <div class="topline">
+      <button id="notifyPrev" type="button" onclick="previousNotificationPage()">Poprzednia</button>
+      <button id="notifyNext" type="button" onclick="nextNotificationPage()">Następna</button>
+    </div>
+  </section>
+  <section id="dotPanel" class="hidden" aria-label="Dot Lenki">
+    <div class="topline">
+      <h3>Dot Lenki — zadania</h3>
+      <button id="dotClose" type="button" onclick="closeDot()">Zamknij</button>
+    </div>
+    <p class="small">Osobny pomocnik. Zleć przypomnienie lub raport z bazy. Harmonogram działa w chmurze po włączeniu. Wyniki są tutaj; na razie bez powiadomień push.</p>
+    <div id="dotSchedule" class="small" role="status"></div>
+    <h4>Rozmowa z Dotem</h4>
+    <p class="small">Polecenia „przypomnij mi za…” i „raport projektów za…” działają bez AI; pozostałe pytania mogą użyć bezpłatnego silnika. Żadne zadanie nie powstaje bez zatwierdzenia formularza.</p>
+    <div id="dotDialogue" aria-live="polite"></div>
+    <input id="dotMessage" maxlength="500" autocomplete="off" placeholder="Napisz do Dota…" aria-label="Wiadomość do Dota">
+    <button id="dotSend" type="button" onclick="sendDotMessage()">Wyślij do Dota</button>
+    <div id="dotDialogueHint" class="small" role="status"></div>
+    <hr>
+    <label for="dotKind" class="small">Co ma zrobić Dot?</label>
+    <select id="dotKind">
+      <option value="reminder">Przypomnienie</option>
+      <option value="memory_report">Raport o pamięci, projektach i rozmowach</option>
+    </select>
+    <label for="dotTitle" class="small">Wiadomość / nazwa zlecenia</label>
+    <input id="dotTitle" maxlength="200" autocomplete="off" placeholder="Np. Sprawdź raport Lenki">
+    <label for="dotRepeat" class="small">Powtarzanie</label>
+    <select id="dotRepeat" onchange="updateDotRepeat()"><option value="once">Jednorazowo</option><option value="daily">Codziennie (czas polski)</option></select>
+    <div id="dotOnceFields"><label for="dotDue" class="small">Termin (czas urządzenia)</label>
+    <input id="dotDue" type="datetime-local"></div>
+    <div id="dotDailyFields" class="hidden"><label for="dotDailyTime" class="small">Codziennie o (Europe/Warsaw)</label>
+    <input id="dotDailyTime" type="time"><p class="small">Wiosną brakującą godzinę pomijamy; jesienią zadanie wykona się tylko raz.</p></div>
+    <div class="topline">
+      <button id="dotCreate" type="button" onclick="createDotJob()">Zleć Dotowi</button>
+      <button id="dotRefresh" type="button" onclick="refreshDot()">Pobierz wyniki</button>
+    </div>
+    <div id="dotNote" class="small" role="status"></div>
+    <h4>Aktywne cykle</h4><div id="dotSeriesList"></div>
+    <h4>Zadania i wyniki</h4><div id="dotJobs"></div>
+  </section>
   <section id="memoryPanel" class="hidden" aria-label="Pamięć Lenki">
     <div class="topline">
       <h3>Pamięć długoterminowa</h3>
@@ -188,6 +285,10 @@ const chat = $("chat");
 let mode = "pro";
 let lastReply = "";
 let lastMetrics = null;
+let backupOpen=false,backupURL=null,backupFilename="";
+let dotOpen=false,dotEnabled=false,dotDialogueRows=[];
+let notifyOpen=false,notifyFilter="unread",notifyPages=[null],notifyCursor=null;
+let badgeTimer=null,badgeFetching=false,lastUnread=null;
 let memoryBrowserOpen=false,memorySearchText="",memoryPages=[null],memoryNextCursor=null;
 let requestIdSupported = false;
 let conversationId = null;
@@ -230,9 +331,13 @@ function updateControls() {
   $("currentChatTitle").textContent = conversationId ?
     "Otwarta rozmowa: " + conversationTitle +
     (readOnly ? " (archiwum — tylko odczyt)" : "") : "";
-  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton", "diagnosticsButton", "diagRefresh", "diagClose","memoryButton","memorySearch","memoryQuery"]) {
+  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton", "diagnosticsButton", "diagRefresh", "diagClose","memoryButton","memorySearch","memoryQuery","dotButton","dotClose","dotRefresh","dotTitle","dotKind","dotDue","dotRepeat","dotDailyTime","dotMessage","dotSend","notifyButton","notifyFilter","notifyRefresh","backupButton","backupClose","backupPassword","backupConfirm","backupCreate","backupCheckFile","backupVerifyPassword","backupVerify"]) {
     $(id).disabled = busy;
   }
+  $("backupDownload").disabled=busy||!backupOpen||!backupURL;
+  $("notifyPrev").disabled=busy||!notifyOpen||notifyPages.length<=1;
+  $("notifyNext").disabled=busy||!notifyOpen||notifyCursor===null;
+  $("dotCreate").disabled=busy||!dotOpen||!dotEnabled;
   $("memoryPrev").disabled=busy||!memoryBrowserOpen||memoryPages.length<=1;
   $("memoryNext").disabled=busy||!memoryBrowserOpen||memoryNextCursor===null;
 }
@@ -264,7 +369,9 @@ function clearPrivateChat() {
   $("conversationSearch").value = "";
   lastReply = "";
   lastMetrics=null;
-  resetMemoryBrowser();
+  resetMemoryBrowser();resetDot();resetNotifications();resetBackup();stopBadgePolling();
+  lastUnread=null;badgeFetching=false;$("notifyButton").textContent="Powiadomienia";$("notifyBanner").textContent="";
+  $("dotButton").textContent="Dot Lenki";
   $("diagPanel").classList.add("hidden");
   $("diagStatus").textContent="";$("diagFlags").textContent="";$("diagServices").replaceChildren();
   renderLastMetrics();
@@ -663,6 +770,7 @@ async function showApp() {
   $("authPanel").classList.add("hidden");
   $("appPanel").classList.remove("hidden");
   await refreshConversations();
+  await refreshDotBadge();startBadgePolling();
 }
 async function initialize() {
   try {
@@ -759,6 +867,513 @@ async function logout() {
   showAuth(false, message);
 }
 // Przetrwa odświeżenie tej samej karty. Nie przechowujemy tekstu wiadomości.
+function resetDot(){
+  dotOpen=false;dotEnabled=false;
+  $("dotPanel").classList.add("hidden");$("dotJobs").replaceChildren();
+  $("dotNote").textContent="";$("dotSchedule").textContent="";$("dotTitle").value="";
+  $("dotDue").value="";$("dotKind").value="reminder";
+  $("dotRepeat").value="once";$("dotDailyTime").value="07:00";$("dotSeriesList").replaceChildren();updateDotRepeat();
+  dotDialogueRows=[];$("dotDialogue").replaceChildren();$("dotDialogueHint").textContent="";$("dotMessage").value="";
+}
+function updateDotRepeat(){
+  const daily=$("dotRepeat").value==="daily";
+  $("dotDailyFields").classList.toggle("hidden",!daily);
+  $("dotOnceFields").classList.toggle("hidden",daily);
+}
+function formatWarsaw(ms){
+  return Number.isSafeInteger(ms)?new Date(ms).toLocaleString("pl-PL",{timeZone:"Europe/Warsaw"}):"brak danych";
+}
+function renderDotSeries(series){
+  $("dotSeriesList").replaceChildren();
+  if(series===null){$("dotSeriesList").textContent="Nie potwierdzono tabeli cykli. Sprawdź migrację.";return;}
+  if(!Array.isArray(series))return;
+  for(const rule of series.slice(0,10)){
+    if(!rule||typeof rule.id!=="string"||typeof rule.title!=="string")continue;
+    const card=document.createElement("article"),text=document.createElement("div"),button=document.createElement("button");
+    text.textContent=rule.title+"\nCodziennie "+rule.timeLocal+" czasu polskiego. Najbliżej: "+formatWarsaw(rule.nextDueMs);
+    button.type="button";button.textContent="Zatrzymaj kolejne wystąpienia";button.addEventListener("click",()=>cancelDotSeries(rule.id));
+    card.appendChild(text);card.appendChild(button);$("dotSeriesList").appendChild(card);
+  }
+  if(!series.length)$("dotSeriesList").textContent="Brak aktywnych cykli.";
+}
+function closeDot(){if(busy)return;resetDot();updateControls();}
+function localDateTime(ms){
+  const d=new Date(ms),pad=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
+}
+function formatDotTime(ms){return Number.isSafeInteger(ms)?new Date(ms).toLocaleString("pl-PL"):"brak danych";}
+function applyNotificationBadge(status){
+  if(Number.isSafeInteger(status.done)&&status.done>=0){
+    $("dotButton").textContent="Dot Lenki"+(status.done?" (wyniki: "+status.done+")":"");
+  }
+  if(Number.isSafeInteger(status.unread)&&status.unread>=0){
+    $("notifyButton").textContent="Powiadomienia"+(status.unread?" ("+status.unread+")":"");
+    if(lastUnread!==status.unread){
+      $("notifyBanner").textContent=status.unread>0?"Dot: nieprzeczytane wyniki ("+status.unread+").":"";
+    }
+    lastUnread=status.unread;
+  }
+}
+async function refreshDotBadge(){
+  const token=readToken(),version=generation;
+  if(!token||busy||badgeFetching||document.hidden)return;
+  badgeFetching=true;
+  try{
+    const status=await apiRequest({action:"dot_status"},token);
+    if(stillCurrent(token,version))applyNotificationBadge(status);
+  }catch{}finally{if(generation===version)badgeFetching=false;}
+}
+function stopBadgePolling(){
+  if(badgeTimer!==null){clearTimeout(badgeTimer);badgeTimer=null;}
+}
+function startBadgePolling(){
+  stopBadgePolling();
+  if(document.hidden||!readToken())return;
+  badgeTimer=setTimeout(async()=>{
+    badgeTimer=null;
+    if(document.hidden||!readToken())return;
+    await refreshDotBadge();startBadgePolling();
+  },120000);
+}
+
+async function openDot(){
+  if(busy)return;resetBackup();resetNotifications();resetMemoryBrowser();$("diagPanel").classList.add("hidden");resetDot();
+  dotOpen=true;$("dotPanel").classList.remove("hidden");
+  $("dotDue").value=localDateTime(Date.now()+10*60000);
+  await refreshDot();
+  await refreshDotDialogue();
+}
+function renderDotJobs(data){
+  if(!Array.isArray(data.jobs)||data.jobs.length>50)throw new Error("Nieprawidłowa lista zadań.");
+  dotEnabled=data.enabled===true;
+  $("dotSchedule").textContent=!dotEnabled?"Harmonogram wyłączony. Włącz moduł i skonfiguruj Cron po wdrożeniu.":
+    data.lastTickMs===null?"Moduł włączony; pierwszy cykl harmonogramu niepotwierdzony.":
+    "Ostatni cykl: "+formatDotTime(data.lastTickMs)+(Date.now()-data.lastTickMs>15*60000?" — nie potwierdzono aktualnej pracy.":"");
+  $("dotJobs").replaceChildren();renderDotSeries(data.series);
+  const labels={scheduled:"Oczekuje",done:"Wykonano",cancelled:"Anulowano"};
+  for(const job of data.jobs){
+    if(!job||typeof job.id!=="string"||typeof job.title!=="string"||!Object.hasOwn(labels,job.status))throw new Error("Nieprawidłowe zadanie.");
+    const card=document.createElement("article"),message=document.createElement("div");
+    let text=labels[job.status]+" · "+job.title+"\nTermin: "+formatDotTime(job.dueMs);
+    if(job.status==="done"){
+      if(job.kind==="reminder"&&typeof job.result?.reminder==="string")text+="\nPrzypomnienie: "+job.result.reminder;
+      if(job.kind==="memory_report"&&job.result){
+        text+="\nRaport: aktywne wspomnienia "+(job.result.memories??"brak danych")+
+          ", projekty "+(job.result.projects??"brak danych")+", rozmowy "+(job.result.conversations??"brak danych")+".";
+        if(Array.isArray(job.result.projectDetails)){
+          for(const project of job.result.projectDetails.slice(0,10)){
+            text+="\n• "+(project?.name||"Projekt")+" — etap: "+(project?.stage||"brak ustalenia")+
+              "; następny krok: "+(project?.nextStep||"brak ustalenia");
+          }
+          if(job.result.projects>10)text+="\nRaport pokazuje pierwszych 10 projektów.";
+        }
+      }
+      text+="\nWykonano: "+formatDotTime(job.finishedMs);
+    }
+    message.textContent=text;card.appendChild(message);
+    if(job.status==="scheduled"){
+      const button=document.createElement("button");button.type="button";button.textContent="Anuluj zadanie";
+      button.addEventListener("click",()=>cancelDotJob(job.id));card.appendChild(button);
+    }
+    $("dotJobs").appendChild(card);
+  }
+  if(!data.jobs.length)$("dotNote").textContent="Nie ma jeszcze zadań.";
+  updateControls();
+}
+async function loadDotJobs(token,version){
+  const data=await apiRequest({action:"list_dot_jobs"},token);
+  if(stillCurrent(token,version)&&dotOpen)renderDotJobs(data);
+}
+async function refreshDot(){
+  if(busy||!dotOpen)return;
+  await runOperation(async(token,version)=>{
+    $("dotNote").textContent="Pobieram zadania…";
+    try{await loadDotJobs(token,version);if(stillCurrent(token,version)&&$("dotJobs").children.length)$("dotNote").textContent="Lista odświeżona.";}
+    catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)){dotEnabled=false;$("dotJobs").replaceChildren();$("dotNote").textContent="Nie udało się odczytać zadań. Sprawdź migrację i wersję Workera.";}}
+  });
+}
+async function createDotJob(){
+  if(busy||!dotOpen||!dotEnabled)return;
+  if($("dotRepeat").value==="daily"){await createDotSeries();return;}
+  const kind=$("dotKind").value,title=$("dotTitle").value.trim(),raw=$("dotDue").value;
+  const due=new Date(raw).getTime();
+  if(!["reminder","memory_report"].includes(kind)||title.length<1||title.length>200||
+    !Number.isSafeInteger(due)||localDateTime(due)!==raw||due<Date.now()-60000){
+    $("dotNote").textContent="Podaj nazwę, rodzaj i prawidłowy przyszły termin.";return;
+  }
+  await runOperation(async(token,version)=>{
+    let pending;
+    try{
+      pending=await pendingChatRequest(token,"dot",kind,JSON.stringify([title,due]));
+      if(!pending)throw new Error("Serwer nie potwierdził protokołu bezpiecznego zlecania.");
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      const data=await apiRequest({action:"create_dot_job",jobId:pending.requestId,kind,title,dueMs:due},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      if(data.job?.id!==pending.requestId)throw new Error("Nie potwierdzono zapisu zadania.");
+      sessionStorage.removeItem(pending.key);
+      $("dotTitle").value="";
+      try{await loadDotJobs(token,version);}
+      catch(error){
+        if(error.status===401)throw error;
+        if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Zadanie zapisane. Nie udało się odświeżyć listy; użyj Pobierz wyniki.";
+        return;
+      }
+      if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Dot zapisał zadanie. Wynik będzie widoczny po wykonaniu.";
+    }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent=error.message+" Jeśli zapis jest niepewny, ponów to samo zlecenie w tej karcie.";}
+  });
+}
+async function createDotSeries(){
+  const kind=$("dotKind").value,title=$("dotTitle").value.trim(),timeLocal=$("dotDailyTime").value;
+  if(!["reminder","memory_report"].includes(kind)||!title||title.length>200||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeLocal)){
+    $("dotNote").textContent="Podaj typ, nazwę oraz godzinę w czasie polskim.";return;
+  }
+  await runOperation(async(token,version)=>{
+    try{
+      const pending=await pendingChatRequest(token,"dot_series",kind,JSON.stringify([title,timeLocal]));
+      if(!pending)throw new Error("Brak bezpiecznych identyfikatorów.");
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      const data=await apiRequest({action:"create_dot_series",seriesId:pending.requestId,kind,title,timeLocal},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      if(data.series?.id!==pending.requestId)throw new Error("Nie potwierdzono cyklu.");
+      sessionStorage.removeItem(pending.key);$("dotTitle").value="";
+      try{await loadDotJobs(token,version);}
+      catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Cykl zapisany. Odśwież listę.";return;}
+      if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Zapisano codzienny cykl. Najbliżej: "+formatWarsaw(data.series.nextDueMs)+".";
+    }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent=error.message+" Jeśli zapis jest niepewny, ponów takie samo zlecenie w tej karcie.";}
+  });
+}
+async function cancelDotSeries(id){
+  if(busy||!dotOpen)return;
+  await runOperation(async(token,version)=>{
+    try{
+      await apiRequest({action:"cancel_dot_series",seriesId:id},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      await loadDotJobs(token,version);
+      if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Zatrzymano kolejne wystąpienia. Już utworzone zadania pozostają na liście.";
+    }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent=error.message;}
+  });
+}
+async function cancelDotJob(id){
+  if(busy||!dotOpen)return;
+  await runOperation(async(token,version)=>{
+    try{
+      await apiRequest({action:"cancel_dot_job",jobId:id},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      await loadDotJobs(token,version);
+      if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent="Zadanie anulowane.";
+    }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&dotOpen)$("dotNote").textContent=error.message;}
+  });
+}
+function applyDotProposal(proposal){
+  if(busy||!dotOpen||!proposal||!["reminder","memory_report"].includes(proposal.kind)||
+    typeof proposal.title!=="string"||proposal.title.length<1||proposal.title.length>200){
+    $("dotDialogueHint").textContent="Propozycja jest niepoprawna. Poproś Dota o nowy termin.";return;
+  }
+  if(proposal.repeat==="daily"){
+    if(typeof proposal.timeLocal!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(proposal.timeLocal)){
+      $("dotDialogueHint").textContent="Nieprawidłowa godzina cyklu.";return;
+    }
+    $("dotRepeat").value="daily";$("dotDailyTime").value=proposal.timeLocal;
+  }else{
+    if(!Number.isSafeInteger(proposal.dueMs)||proposal.dueMs<Date.now()){
+      $("dotDialogueHint").textContent="Propozycja jest nieaktualna. Poproś Dota o nowy termin.";return;
+    }
+    $("dotRepeat").value="once";$("dotDue").value=localDateTime(proposal.dueMs);
+  }
+  updateDotRepeat();$("dotKind").value=proposal.kind;$("dotTitle").value=proposal.title;
+  $("dotDialogueHint").textContent="Sprawdź formularz i kliknij Zleć Dotowi, aby zatwierdzić. Jeszcze nie zaplanowano zadania.";
+}
+
+function renderDotDialogue(){
+  const target=$("dotDialogue");target.replaceChildren();
+  for(const entry of dotDialogueRows.slice(-20)){
+    if(!entry||typeof entry.id!=="string"||typeof entry.text!=="string"||typeof entry.reply!=="string")continue;
+    const u=document.createElement("div");u.className="msg u";u.textContent=entry.text;
+    const d=document.createElement("div");d.className="msg l";d.textContent=entry.reply;
+    target.appendChild(u);target.appendChild(d);
+    if(entry.proposal){
+      const b=document.createElement("button");b.type="button";b.textContent="Przygotuj formularz";b.addEventListener("click",()=>applyDotProposal(entry.proposal));target.appendChild(b);
+    }
+  }
+  target.scrollTop=target.scrollHeight;
+}
+async function refreshDotDialogue(){
+  if(!dotOpen||busy)return;
+  await runOperation(async(token,version)=>{
+    try{
+      const data=await apiRequest({action:"list_dot_dialogue"},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      if(!Array.isArray(data.dialogue)||data.dialogue.length>20)throw new Error("Nieprawidłowa historia Dota.");
+      dotDialogueRows=data.dialogue;renderDotDialogue();
+    }catch(error){if(error.status===401)throw error;
+      if(stillCurrent(token,version)&&dotOpen)$("dotDialogueHint").textContent="Nie można odczytać rozmowy. Sprawdź migrację i wersję Workera.";
+    }
+  });
+}
+async function sendDotMessage(){
+  if(busy||!dotOpen)return;
+  const text=$("dotMessage").value.trim();
+  if(!text||text.length>500)return;
+  await runOperation(async(token,version)=>{
+    $("dotDialogueHint").textContent="Dot odpowiada…";
+    try{
+      const pending=await pendingChatRequest(token,"dot_dialogue","chat",text);
+      if(!pending)throw new Error("Brak obsługi bezpiecznych identyfikatorów.");
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      const data=await apiRequest({action:"dot_chat",requestId:pending.requestId,text},token);
+      if(!stillCurrent(token,version)||!dotOpen)return;
+      if(data.message?.id!==pending.requestId||typeof data.message.reply!=="string")throw new Error("Nie potwierdzono odpowiedzi Dota.");
+      sessionStorage.removeItem(pending.key);
+      dotDialogueRows=[...dotDialogueRows.filter(e=>e.id!==data.message.id),data.message].slice(-20);
+      renderDotDialogue();$("dotMessage").value="";
+      $("dotDialogueHint").textContent=data.message.proposal?"Propozycja gotowa — nie zapisano zadania.":data.message.provider==="local"?"Odpowiedź lokalna, bez AI.":data.message.provider==="unavailable"?"Brak dostępnego modelu.":"Odpowiedź AI — nie wykonano żadnego zadania.";
+    }catch(error){if(error.status===401)throw error;
+      if(stillCurrent(token,version)&&dotOpen)$("dotDialogueHint").textContent=error.message+" Ponowienie tego samego tekstu użyje tego samego identyfikatora.";
+    }
+  });
+}
+const LENKA_BACKUP_ITER=600000;
+const LENKA_BACKUP_MAX=1048576;
+const LENKA_BACKUP_FIELDS=["memories","projects","conversations","messages","dotJobs","dotDialogue","dotReads"];
+function backupPassValid(pass){
+  return typeof pass==="string"&&pass.length>=16&&pass.length<=128&&pass.trim().length>=16&&new Set(pass).size>=6;
+}
+function bytesBase64(bytes){
+  let binary="";
+  for(let offset=0;offset<bytes.length;offset+=8192)binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
+  return btoa(binary);
+}
+function base64Bytes(text,max){
+  if(typeof text!=="string"||text.length>Math.ceil(max/3)*4+4||
+    text.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(text))throw Error("Nieprawidłowy format kopii.");
+  const binary=atob(text);
+  if(binary.length>max)throw Error("Kopia przekracza dozwolony rozmiar.");
+  return Uint8Array.from(binary,c=>c.charCodeAt(0));
+}
+function backupHeader(salt,iv){
+  return {format:"lenka-backup",version:1,kdf:"PBKDF2-SHA256",iterations:LENKA_BACKUP_ITER,cipher:"AES-256-GCM",salt,iv};
+}
+async function backupKey(pass,salt){
+  if(!backupPassValid(pass))throw Error("Użyj odrębnego długiego hasła do kopii (16–128 znaków).");
+  if(!globalThis.crypto?.subtle||!crypto.getRandomValues)throw Error("Przeglądarka nie obsługuje bezpiecznego szyfrowania.");
+  const passwordBytes=new TextEncoder().encode(pass);
+  try{
+    const material=await crypto.subtle.importKey("raw",passwordBytes,"PBKDF2",false,["deriveKey"]);
+    return await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:LENKA_BACKUP_ITER,hash:"SHA-256"},
+      material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }finally{passwordBytes.fill(0);}
+}
+function validateBackupData(value){
+  if(!value||value.format!=="lenka-data"||value.version!==1||typeof value.exportedAt!=="string"||
+    !Number.isFinite(Date.parse(value.exportedAt))||!value.data||
+    !LENKA_BACKUP_FIELDS.every(name=>Array.isArray(value.data[name]))||
+    (value.data.dotSeries!==undefined&&!Array.isArray(value.data.dotSeries))||
+    Object.keys(value.data).some(name=>!LENKA_BACKUP_FIELDS.includes(name)&&name!=="dotSeries")){
+    throw Error("Nieprawidłowa lub niepełna kopia danych.");
+  }
+  return value;
+}
+async function encryptLenkaBackup(value,pass){
+  validateBackupData(value);
+  if(!globalThis.crypto?.subtle)throw Error("Szyfrowanie nie jest dostępne.");
+  const plain=new TextEncoder().encode(JSON.stringify(value));
+  if(plain.length>LENKA_BACKUP_MAX){plain.fill(0);throw Error("Kopia przekracza 1 MiB.");}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const header=backupHeader(bytesBase64(salt),bytesBase64(iv));
+  let checkBytes;
+  try{
+    const key=await backupKey(pass,salt);
+    const algorithm={name:"AES-GCM",iv,additionalData:new TextEncoder().encode(JSON.stringify(header)),tagLength:128};
+    const cipher=new Uint8Array(await crypto.subtle.encrypt(algorithm,key,plain));
+    // Sprawdź integralność przed udostępnieniem pliku.
+    checkBytes=new Uint8Array(await crypto.subtle.decrypt(algorithm,key,cipher));
+    if(checkBytes.length!==plain.length||!checkBytes.every((v,i)=>v===plain[i]))throw Error("Nie potwierdzono poprawnej kopii.");
+    return {...header,ciphertext:bytesBase64(cipher)};
+  }finally{plain.fill(0);checkBytes?.fill(0);}
+}
+async function decryptLenkaBackup(envelope,pass){
+  if(!envelope||envelope.format!=="lenka-backup"||envelope.version!==1||
+    envelope.kdf!=="PBKDF2-SHA256"||envelope.iterations!==LENKA_BACKUP_ITER||envelope.cipher!=="AES-256-GCM"||
+    Object.keys(envelope).sort().join(",")!=="cipher,ciphertext,format,iterations,iv,kdf,salt,version"){
+    throw Error("Nieobsługiwany format kopii.");
+  }
+  const salt=base64Bytes(envelope.salt,16),iv=base64Bytes(envelope.iv,12),cipher=base64Bytes(envelope.ciphertext,LENKA_BACKUP_MAX+16);
+  if(salt.length!==16||iv.length!==12||cipher.length<16)throw Error("Uszkodzony nagłówek kopii.");
+  const header=backupHeader(envelope.salt,envelope.iv);
+  const key=await backupKey(pass,salt);
+  let plain;
+  try{
+    plain=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv,
+      additionalData:new TextEncoder().encode(JSON.stringify(header)),tagLength:128},key,cipher));
+    if(plain.length>LENKA_BACKUP_MAX)throw Error("Zbyt duża kopia.");
+    return validateBackupData(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain)));
+  }finally{plain?.fill(0);}
+}
+function describeBackup(value){
+  validateBackupData(value);
+  const d=value.data;
+  return "Kopia z "+new Date(value.exportedAt).toLocaleString("pl-PL")+
+    "\nWspomnienia: "+d.memories.length+" · projekty: "+d.projects.length+
+    "\nRozmowy: "+d.conversations.length+" · wiadomości: "+d.messages.length+
+    "\nZadania Dota: "+d.dotJobs.length+" · rozmowy z Dotem (wpisy): "+d.dotDialogue.length+
+    " · potwierdzenia odczytu: "+d.dotReads.length+(Array.isArray(d.dotSeries)?"\nReguły cykliczne: "+d.dotSeries.length:"");
+}
+
+function releaseBackup(){
+  if(backupURL){URL.revokeObjectURL(backupURL);backupURL=null;}
+  backupFilename="";
+}
+function resetBackup(){
+  backupOpen=false;releaseBackup();$("backupPanel").classList.add("hidden");
+  for(const id of ["backupPassword","backupConfirm","backupCheckFile","backupVerifyPassword"])$(id).value="";
+  $("backupStatus").textContent="";
+}
+function closeBackupPanel(){if(busy)return;resetBackup();updateControls();}
+function openBackupPanel(){
+  if(busy)return;
+  resetDot();resetNotifications();resetMemoryBrowser();$("diagPanel").classList.add("hidden");resetBackup();
+  backupOpen=true;$("backupPanel").classList.remove("hidden");updateControls();
+}
+async function prepareBackupFile(){
+  if(busy||!backupOpen)return;
+  const pass=$("backupPassword").value,confirm=$("backupConfirm").value;
+  if(!backupPassValid(pass)||pass!==confirm){$("backupStatus").textContent="Użyj odrębnego długiego hasła 16–128 znaków i powtórz je dokładnie.";return;}
+  releaseBackup();$("backupPassword").value="";$("backupConfirm").value="";
+  await runOperation(async(token,version)=>{
+    $("backupStatus").textContent="Pobieram kompletną kopię i szyfruję lokalnie…";
+    try{
+      const data=await apiRequest({action:"export_backup"},token);
+      if(!stillCurrent(token,version)||!backupOpen)return;
+      const envelope=await encryptLenkaBackup(data.backup,pass);
+      if(!stillCurrent(token,version)||!backupOpen)return;
+      const blob=new Blob([JSON.stringify(envelope)],{type:"application/json"});
+      backupURL=URL.createObjectURL(blob);backupFilename="Lenka-kopia-"+new Date().toISOString().slice(0,10)+".json";
+      $("backupStatus").textContent="Kopia zaszyfrowana i sprawdzona. Kliknij Pobierz plik kopii.\n"+describeBackup(data.backup);
+    }catch(error){if(error.status===401)throw error;
+      if(stillCurrent(token,version)&&backupOpen){releaseBackup();$("backupStatus").textContent="Nie utworzono kopii. "+(error.message||"Spróbuj ponownie.");}
+    }
+  });
+}
+function downloadBackupFile(){
+  if(busy||!backupOpen||!backupURL)return;
+  const link=document.createElement("a");link.href=backupURL;link.download=backupFilename;link.click();
+  $("backupStatus").textContent="Przeglądarka otrzymała zaszyfrowany plik do pobrania. Sprawdź folder pobranych plików.";
+}
+async function verifyBackupFile(){
+  if(busy||!backupOpen)return;
+  const file=$("backupCheckFile").files?.[0],pass=$("backupVerifyPassword").value;
+  if(!file||file.size>2*1024*1024||!backupPassValid(pass)){
+    $("backupStatus").textContent="Wybierz kopię o rozmiarze do 2 MiB i podaj hasło.";return;
+  }
+  $("backupVerifyPassword").value="";
+  await runOperation(async(token,version)=>{
+    $("backupStatus").textContent="Sprawdzam kopię lokalnie…";
+    try{
+      const value=await decryptLenkaBackup(JSON.parse(await file.text()),pass);
+      if(stillCurrent(token,version)&&backupOpen)$("backupStatus").textContent="Szyfrowanie i integralność potwierdzone.\n"+describeBackup(value)+"\nNie przywrócono danych.";
+    }catch{if(stillCurrent(token,version)&&backupOpen)$("backupStatus").textContent="Nie udało się potwierdzić kopii. Sprawdź hasło i plik.";}
+  });
+}
+function resetNotifications(){
+  notifyOpen=false;notifyFilter="unread";notifyPages=[null];notifyCursor=null;
+  $("notifyPanel").classList.add("hidden");$("notifyFilter").value="unread";
+  $("notifyRows").replaceChildren();$("notifyDetail").textContent="";$("notifyStatus").textContent="";
+}
+function closeNotifications(){resetNotifications();updateControls();}
+async function openNotifications(){
+  if(busy)return;resetBackup();
+  resetMemoryBrowser();resetDot();$("diagPanel").classList.add("hidden");
+  resetNotifications();notifyOpen=true;$("notifyPanel").classList.remove("hidden");
+  await showNotificationPage([null],"unread");
+}
+async function changeNotificationFilter(){
+  if(busy||!notifyOpen)return;
+  $("notifyDetail").textContent="";
+  await showNotificationPage([null],$("notifyFilter").value==="all"?"all":"unread");
+}
+async function nextNotificationPage(){
+  if(busy||!notifyOpen||!notifyCursor)return;
+  $("notifyDetail").textContent="";
+  await showNotificationPage([...notifyPages,notifyCursor],notifyFilter);
+}
+async function previousNotificationPage(){
+  if(busy||!notifyOpen||notifyPages.length<=1)return;
+  $("notifyDetail").textContent="";
+  await showNotificationPage(notifyPages.slice(0,-1),notifyFilter);
+}
+async function loadNotificationPage(pages,filter,token,version){
+  const data=await apiRequest({action:"list_dot_notifications",filter,before:pages.at(-1)},token);
+  if(!stillCurrent(token,version)||!notifyOpen)return;
+  if(!Array.isArray(data.notifications)||data.notifications.length>20||
+    (data.next!==null&&(!Number.isSafeInteger(data.next?.ms)||typeof data.next.id!=="string"))){
+    throw new Error("Nieprawidłowa lista powiadomień.");
+  }
+  $("notifyRows").replaceChildren();
+  for(const entry of data.notifications){
+    if(!entry||typeof entry.id!=="string"||typeof entry.title!=="string")throw new Error("Nieprawidłowe powiadomienie.");
+    const card=document.createElement("article"),message=document.createElement("div"),open=document.createElement("button");
+    message.textContent=(entry.read?"Przeczytane":"NOWE")+" · "+entry.title+"\n"+formatDotTime(entry.finishedMs);
+    open.type="button";open.textContent="Otwórz wynik";open.addEventListener("click",()=>openNotification(entry.id));
+    card.appendChild(message);card.appendChild(open);
+    if(!entry.read){const b=document.createElement("button");b.type="button";b.textContent="Oznacz jako przeczytane";b.addEventListener("click",()=>markNotification(entry.id));card.appendChild(b);}
+    $("notifyRows").appendChild(card);
+  }
+  notifyPages=pages;notifyFilter=filter;notifyCursor=data.next;
+  $("notifyFilter").value=filter;
+  $("notifyStatus").textContent=data.notifications.length?"Strona "+pages.length+" · "+data.notifications.length+" powiadomień.":"Nie ma powiadomień w tym widoku.";
+}
+async function showNotificationPage(pages,filter){
+  await runOperation(async(token,version)=>{
+    $("notifyRows").replaceChildren();$("notifyStatus").textContent="Odczytuję…";notifyCursor=null;
+    try{await loadNotificationPage(pages,filter,token,version);}
+    catch(error){if(error.status===401)throw error;
+      if(stillCurrent(token,version)&&notifyOpen){$("notifyRows").replaceChildren();$("notifyStatus").textContent="Nie udało się pobrać powiadomień. Sprawdź migrację lub połączenie.";}
+    }
+  });
+}
+function notificationDetail(job){
+  let text=job.title+"\nWykonano: "+formatDotTime(job.finishedMs);
+  if(job.kind==="reminder"&&typeof job.result?.reminder==="string")text+="\nPrzypomnienie: "+job.result.reminder;
+  if(job.kind==="memory_report"&&job.result){
+    text+="\nWspomnienia: "+(job.result.memories??"brak danych")+", projekty: "+(job.result.projects??"brak danych")+", rozmowy: "+(job.result.conversations??"brak danych");
+    for(const project of (Array.isArray(job.result.projectDetails)?job.result.projectDetails.slice(0,10):[]))
+      text+="\n• "+(project?.name||"Projekt")+" — "+(project?.stage||"brak etapu")+"; następny krok: "+(project?.nextStep||"brak ustalenia");
+  }
+  return text;
+}
+async function confirmNotificationRead(id,token,version){
+  const result=await apiRequest({action:"read_dot_notification",jobId:id},token);
+  if(result.ok!==true)throw new Error("Nie potwierdzono przeczytania.");
+  if(!stillCurrent(token,version)||!notifyOpen)return;
+  // Po trwałym odczycie błąd odświeżania nie cofa zapisu ani nie udaje,
+  // że powiadomienie nadal nie zostało oznaczone.
+  try{
+    const badge=await apiRequest({action:"dot_status"},token);
+    if(stillCurrent(token,version))applyNotificationBadge(badge);
+    if(stillCurrent(token,version)&&notifyOpen)await loadNotificationPage(notifyPages,notifyFilter,token,version);
+  }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&notifyOpen)$("notifyStatus").textContent="Oznaczono jako przeczytane. Odśwież listę i licznik.";}
+}
+async function openNotification(id){
+  if(busy||!notifyOpen)return;
+  $("notifyDetail").textContent="";
+  await runOperation(async(token,version)=>{
+    try{
+      const data=await apiRequest({action:"get_dot_notification",jobId:id},token);
+      if(!stillCurrent(token,version)||!notifyOpen)return;
+      if(data.notification?.id!==id||typeof data.notification.title!=="string")throw new Error("Nieprawidłowy wynik.");
+      $("notifyDetail").textContent=notificationDetail(data.notification);
+      if(!data.notification.read)await confirmNotificationRead(id,token,version);
+    }catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&notifyOpen)$("notifyStatus").textContent="Nie potwierdzono odczytu. Odśwież i spróbuj ponownie.";}
+  });
+}
+async function markNotification(id){
+  if(busy||!notifyOpen)return;
+  await runOperation(async(token,version)=>{
+    try{await confirmNotificationRead(id,token,version);}
+    catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&notifyOpen)$("notifyStatus").textContent="Nie potwierdzono oznaczenia; spróbuj ponownie.";}
+  });
+}
 function resetMemoryBrowser(){
   memoryBrowserOpen=false;memorySearchText="";memoryPages=[null];memoryNextCursor=null;
   $("memoryPanel").classList.add("hidden");$("memoryQuery").value="";
@@ -768,7 +1383,8 @@ function closeMemoryBrowser(){
   resetMemoryBrowser();updateControls();
 }
 async function openMemoryBrowser(){
-  if(busy)return;
+  if(busy)return;resetBackup();resetNotifications();
+  resetDot();
   resetMemoryBrowser();$("diagPanel").classList.add("hidden");
   memoryBrowserOpen=true;$("memoryPanel").classList.remove("hidden");
   await loadMemoryPage([null],"");
@@ -859,7 +1475,8 @@ function closeDiagnostics(){
   $("diagPanel").classList.add("hidden");
 }
 async function openDiagnostics(){
-  if(busy)return;
+  if(busy)return;resetBackup();resetNotifications();
+  resetDot();
   resetMemoryBrowser();
   $("diagPanel").classList.remove("hidden");
   $("diagServices").replaceChildren();$("diagFlags").textContent="";
@@ -1041,6 +1658,7 @@ function listen() {
     status("Nie udało się uruchomić mikrofonu.");
   }
 }
+$("dotMessage").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing)sendDotMessage();});
 $("memoryQuery").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing)searchMemories();});
 $("message").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.isComposing) send();
@@ -1052,6 +1670,8 @@ window.addEventListener("storage", event => {
 });
 document.addEventListener("visibilitychange", () => {
   if(document.hidden&&memoryBrowserOpen){resetMemoryBrowser();updateControls();}
+  if(document.hidden){stopBadgePolling();if(notifyOpen){resetNotifications();updateControls();}if(backupOpen){resetBackup();updateControls();}}
+  else{refreshDotBadge();startBadgePolling();if(dotOpen&&!busy)refreshDot();}
   if (!document.hidden && !$("appPanel").classList.contains("hidden") && !readToken()) {
     expireSession();
   }
