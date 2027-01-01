@@ -62,6 +62,7 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
 #diagServices li{padding:9px 0;border-bottom:1px solid #65475b;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
 #diagLast,#diagFlags{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 #diagPanel button{padding:9px 12px;font-size:13px}
+[hidden]{display:none!important}
 #memoryPanel{border:1px solid #65475b;border-radius:14px;padding:12px;margin:12px 0;background:#251e29}
 #memoryPanel h3{margin:0;font-size:17px}
 #memoryRows{padding:0;list-style:none;margin:8px 0}
@@ -209,7 +210,13 @@ input{width:100%;min-width:0;padding:14px;border:1px solid #65475b;border-radius
       <h3>Pamięć długoterminowa</h3>
       <button id="memoryClose" type="button" onclick="closeMemoryBrowser()">Zamknij</button>
     </div>
-    <p class="small">Aktywne wspomnienia bezpośrednio z bazy. Podgląd tylko do odczytu, bez AI. Nie są to odpowiedzi modelu.</p>
+    <p class="small">Aktywne wspomnienia bezpośrednio z bazy, bez AI. Starsze wpisy wymagają ręcznego przypisania do trybu i do tego czasu nie trafiają do AI.</p>
+    <label for="memoryScope" class="small">Zakres pamięci</label>
+    <select id="memoryScope" onchange="searchMemories()">
+      <option value="pro">Profesjonalna</option>
+      <option value="int">Intymna</option>
+      <option value="legacy">Starsze — do klasyfikacji</option>
+    </select>
     <label for="memoryQuery" class="small">Szukaj w treści, kategorii lub projekcie</label>
     <input id="memoryQuery" maxlength="100" autocomplete="off" placeholder="Np. granatowy">
     <button id="memorySearch" type="button" onclick="searchMemories()">Szukaj / odśwież</button>
@@ -301,20 +308,34 @@ let generation = 0;
 let expiryTimer;
 let recognition = null;
 
-function add(text, who) {
+function add(text, who, itemMode=mode) {
   const d = document.createElement("div");
   d.className = "msg " + who;
   d.textContent = text;
+  d.lenkaMode=itemMode;d.hidden=itemMode!==mode;
   chat.appendChild(d);
   chat.scrollTop = chat.scrollHeight;
   return d;
 }
 function setMode(m) {
-  mode = m === "int" ? "int" : "pro";
+  const next=m==="int"?"int":"pro";
+  if(next!==mode){
+    resetMemoryBrowser();$("message").value="";
+    if(recognition){const prior=recognition;recognition=null;try{prior.abort();}catch{}}
+    if("speechSynthesis" in window)speechSynthesis.cancel();
+  }
+  mode=next;
+  if(conversationId)try{sessionStorage.setItem("lenkaSelectedMode",JSON.stringify([conversationId,mode]));}catch{}
+  lastReply="";
+  for(const node of Array.from(chat.children)){
+    node.hidden=node.lenkaMode!==mode;
+    if(!node.hidden&&node.className==="msg l")lastReply=node.textContent;
+  }
   $("pro").classList.toggle("active", mode === "pro");
   $("int").classList.toggle("active", mode === "int");
   $("modeTitle").textContent =
     mode === "pro" ? "Lenka – tryb profesjonalny" : "Lenka – tryb intymny";
+  updateControls();
 }
 function updateControls() {
   const unavailable = busy || !conversationId;
@@ -331,7 +352,7 @@ function updateControls() {
   $("currentChatTitle").textContent = conversationId ?
     "Otwarta rozmowa: " + conversationTitle +
     (readOnly ? " (archiwum — tylko odczyt)" : "") : "";
-  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton", "diagnosticsButton", "diagRefresh", "diagClose","memoryButton","memorySearch","memoryQuery","dotButton","dotClose","dotRefresh","dotTitle","dotKind","dotDue","dotRepeat","dotDailyTime","dotMessage","dotSend","notifyButton","notifyFilter","notifyRefresh","backupButton","backupClose","backupPassword","backupConfirm","backupCreate","backupCheckFile","backupVerifyPassword","backupVerify"]) {
+  for (const id of ["newChatButton", "refreshButton", "conversationList", "conversationView", "conversationSearch", "logoutButton", "diagnosticsButton", "diagRefresh", "diagClose","memoryButton","memorySearch","memoryQuery","memoryScope","dotButton","dotClose","dotRefresh","dotTitle","dotKind","dotDue","dotRepeat","dotDailyTime","dotMessage","dotSend","notifyButton","notifyFilter","notifyRefresh","backupButton","backupClose","backupPassword","backupConfirm","backupCreate","backupCheckFile","backupVerifyPassword","backupVerify"]) {
     $(id).disabled = busy;
   }
   $("backupDownload").disabled=busy||!backupOpen||!backupURL;
@@ -355,9 +376,10 @@ function clearSession() {
   localStorage.removeItem(EXPIRY_KEY);
   clearTimeout(expiryTimer);
 }
-function clearPrivateChat() {
+function clearPrivateChat(preserveSelectedMode=false) {
   generation++;
   busy = false;
+  if(!preserveSelectedMode)try{sessionStorage.removeItem("lenkaSelectedMode");}catch{}
   localStorage.removeItem("lenkaHistory");
   localStorage.removeItem("lenkaConversationId");
   conversationId = null;
@@ -579,10 +601,14 @@ async function readConversation(id, token, version) {
   if (!sameConversation) $("message").value = "";
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   for (const item of data.messages) {
-    add(item.content, item.role === "assistant" ? "l" : "u");
-    if (item.role === "assistant") lastReply = item.content;
+    add(item.content,item.role==="assistant"?"l":"u",["pro","int"].includes(item.mode)?item.mode:"legacy");
   }
-  setMode(data.messages.at(-1)?.mode || "pro");
+  let rememberedMode=null;
+  try{
+    const remembered=JSON.parse(sessionStorage.getItem("lenkaSelectedMode")||"null");
+    if(Array.isArray(remembered)&&remembered[0]===id&&["int","pro"].includes(remembered[1]))rememberedMode=remembered[1];
+  }catch{}
+  setMode(sameConversation?mode:(rememberedMode||data.messages.at(-1)?.mode||"pro"));
   $("conversationList").value = id;
 }
 async function makeConversation(token, version) {
@@ -765,8 +791,8 @@ async function changeArchiveStatus() {
     }
   });
 }
-async function showApp() {
-  clearPrivateChat();
+async function showApp(preserveSelectedMode=false) {
+  clearPrivateChat(preserveSelectedMode);
   $("authPanel").classList.add("hidden");
   $("appPanel").classList.remove("hidden");
   await refreshConversations();
@@ -798,7 +824,7 @@ async function initialize() {
     }
     if (readToken() !== token) return;
     scheduleExpiry();
-    await showApp();
+    await showApp(true);
   } catch (error) {
     showAuth(false, error.message);
   }
@@ -1374,6 +1400,18 @@ async function markNotification(id){
     catch(error){if(error.status===401)throw error;if(stillCurrent(token,version)&&notifyOpen)$("notifyStatus").textContent="Nie potwierdzono oznaczenia; spróbuj ponownie.";}
   });
 }
+async function classifyMemory(id,scope){
+  if(busy||!memoryBrowserOpen||$("memoryScope").value!=="legacy")return;
+  if(!window.confirm("Przypisać wspomnienie #"+id+" do trybu "+(scope==="pro"?"profesjonalnego":"intymnego")+"? Od tej chwili AI tego trybu może je odczytać."))return;
+  let success=false;
+  await runOperation(async(token,version)=>{
+    const data=await apiRequest({action:"classify_memory_scope",memoryId:id,scope,confirm:true},token);
+    if(!stillCurrent(token,version)||!memoryBrowserOpen)return;
+    if(data.classified!==true||data.memoryId!==id||data.scope!==scope)throw new Error("Nie potwierdzono klasyfikacji.");
+    success=true;
+  });
+  if(success&&memoryBrowserOpen)await loadMemoryPage([null],memorySearchText);
+}
 function resetMemoryBrowser(){
   memoryBrowserOpen=false;memorySearchText="";memoryPages=[null];memoryNextCursor=null;
   $("memoryPanel").classList.add("hidden");$("memoryQuery").value="";
@@ -1386,7 +1424,7 @@ async function openMemoryBrowser(){
   if(busy)return;resetBackup();resetNotifications();
   resetDot();
   resetMemoryBrowser();$("diagPanel").classList.add("hidden");
-  memoryBrowserOpen=true;$("memoryPanel").classList.remove("hidden");
+  memoryBrowserOpen=true;$("memoryPanel").classList.remove("hidden");$("memoryScope").value=mode;
   await loadMemoryPage([null],"");
 }
 async function searchMemories(){
@@ -1408,7 +1446,8 @@ async function loadMemoryPage(pages,query){
     $("memoryRows").replaceChildren();$("memoryStatus").textContent="Odczytuję bazę…";
     memoryNextCursor=null;
     try{
-      const data=await apiRequest({action:"list_memories",query,beforeId:pages.at(-1)},token);
+      const scope=$("memoryScope").value||mode;
+      const data=await apiRequest({action:"list_memories",scope,query,beforeId:pages.at(-1)},token);
       if(!stillCurrent(token,version)||!memoryBrowserOpen)return;
       if(!Array.isArray(data.memories)||data.memories.length>20||
         (data.nextBeforeId!==null&&(!Number.isSafeInteger(data.nextBeforeId)||data.nextBeforeId<=0))){
@@ -1422,7 +1461,14 @@ async function loadMemoryPage(pages,query){
         meta.textContent=[row.memory_type,row.category,row.importance!=null?"ważność "+row.importance:null,
           row.project_name?"projekt: "+row.project_name:null,row.confidence?"pewność: "+row.confidence:null]
           .filter(v=>v!=null&&v!=="").join(" · ");
-        entry.appendChild(content);entry.appendChild(meta);$("memoryRows").appendChild(entry);
+        entry.appendChild(content);entry.appendChild(meta);
+        if(scope==="legacy"&&row.mode_scope==="legacy"){
+          for(const [target,label] of [["pro","Przypisz do profesjonalnego"],["int","Przypisz do intymnego"]]){
+            const control=document.createElement("button");control.type="button";control.textContent=label;
+            control.addEventListener("click",()=>classifyMemory(row.id,target));entry.appendChild(control);
+          }
+        }
+        $("memoryRows").appendChild(entry);
       }
       memoryPages=pages;memorySearchText=query;memoryNextCursor=data.nextBeforeId;
       $("memoryQuery").value=query;
@@ -1532,9 +1578,9 @@ async function pendingChatRequest(token,id,selectedMode,value) {
 
 function addContinuationButton(id,token,version){
       const button=document.createElement("button");
-      button.type="button";button.className="continue-reply";button.textContent="Kontynuuj odpowiedź";
+      button.type="button";button.className="continue-reply";button.lenkaMode=mode;button.textContent="Kontynuuj odpowiedź";
       button.addEventListener("click",()=>{
-        if(busy||id!==conversationId||!stillCurrent(token,version))return;
+        if(busy||id!==conversationId||button.lenkaMode!==mode||!stillCurrent(token,version))return;
         $("message").value="Kontynuuj od miejsca, w którym odpowiedź została ucięta. Nie powtarzaj poprzedniej części.";
         button.remove();send();
       });
@@ -1557,7 +1603,7 @@ async function send() {
   await runOperation(async (token, version) => {
     const pending=await pendingChatRequest(token,id,selectedMode,value);
     if(!stillCurrent(token,version)||id!==conversationId)return;
-    chat.querySelectorAll(".continue-reply").forEach(button=>button.remove());
+    chat.querySelectorAll(".continue-reply").forEach(button=>{if(button.lenkaMode===selectedMode)button.remove();});
     const bubble = add(value, "u");
     el.value = "";
     const thinking = add("Chwilkę, myślę...", "l");
